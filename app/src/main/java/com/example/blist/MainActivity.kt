@@ -6,18 +6,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,6 +97,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
@@ -124,6 +122,8 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.hypot
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,10 +150,6 @@ private fun BListApp(model: TaskViewModel = viewModel()) {
     NavHost(
         navController = navController,
         startDestination = "lists",
-        enterTransition = { slideInHorizontally { it / 4 } + fadeIn() + scaleIn(initialScale = .98f) },
-        exitTransition = { slideOutHorizontally { -it / 8 } + fadeOut() },
-        popEnterTransition = { slideInHorizontally { -it / 4 } + fadeIn() + scaleIn(initialScale = .98f) },
-        popExitTransition = { slideOutHorizontally { it / 6 } + fadeOut() + scaleOut(targetScale = .98f) },
     ) {
         composable("lists") {
             AllListsScreen(model, lists) { id, smart ->
@@ -256,6 +252,7 @@ private fun AllListsScreen(
     var orderedLists by remember(lists) { mutableStateOf(lists.filterNot { it.isInbox }) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             LargeTopAppBar(
@@ -267,7 +264,7 @@ private fun AllListsScreen(
                     IconButton(onClick = { createBackup.launch("b-list-backup.json") }) { Icon(Icons.Rounded.Upload, "Backup & Restore") }
                     IconButton(onClick = { openBackup.launch(arrayOf("application/json", "text/*")) }) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             )
         },
         floatingActionButton = {
@@ -312,7 +309,7 @@ private fun AllListsScreen(
                     modifier = Modifier.animateItem(
                         fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                         placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                     ),
                     state = state,
                     enableDismissFromStartToEnd = false,
@@ -325,7 +322,7 @@ private fun AllListsScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenList(list.id, SMART_LIST) }),
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            color = MaterialTheme.colorScheme.surface,
                         ) {
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
@@ -401,7 +398,7 @@ private fun SmartCard(label: String, icon: androidx.compose.ui.graphics.vector.I
     Surface(
         modifier = modifier.height(104.dp).combinedClickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -476,6 +473,7 @@ private fun TaskListDetailScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -515,6 +513,7 @@ private fun TaskListDetailScreen(
                         }
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             )
         },
         bottomBar = {
@@ -556,7 +555,7 @@ private fun TaskListDetailScreen(
                         modifier = Modifier.animateItem(
                             fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                             placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                            fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                         ),
                         task = task,
                         source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
@@ -582,7 +581,7 @@ private fun TaskListDetailScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            color = MaterialTheme.colorScheme.surface,
                         ) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${if (showCompleted) "Hide" else "Show"} Completed (${completed.size})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -595,7 +594,7 @@ private fun TaskListDetailScreen(
                             modifier = Modifier.animateItem(
                                 fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                                 placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                             ),
                             task = task,
                             source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
@@ -673,18 +672,12 @@ private fun EntryBar(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(enabled) {
-        if (enabled) {
-            focusRequester.requestFocus()
-            keyboard?.show()
-        }
-    }
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.weight(1f)) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, modifier = Modifier.weight(1f)) {
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -738,7 +731,7 @@ private fun TaskRow(
         label = "task drag elevation",
     )
     val containerColor by animateColorAsState(
-        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
+        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "task drag surface",
     )
@@ -769,7 +762,52 @@ private fun TaskRow(
         },
         content = {
             Surface(
-                modifier = modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick)
+                    .pointerInput(task.id, reorderable) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (down.isConsumed) return@awaitEachGesture
+                            val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                            longPress.consume()
+
+                            var moved = false
+                            var draggingStarted = false
+                            var totalMovement = 0f
+                            var verticalMovement = 0f
+                            val dragThreshold = 48.dp.toPx()
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                val delta = change.positionChange()
+                                totalMovement += hypot(delta.x, delta.y)
+                                verticalMovement += delta.y
+                                if (totalMovement > viewConfiguration.touchSlop) moved = true
+                                if (reorderable && abs(verticalMovement) > viewConfiguration.touchSlop) {
+                                    draggingStarted = true
+                                    dragging = true
+                                }
+                                if (draggingStarted) {
+                                    while (verticalMovement >= dragThreshold) {
+                                        onReorder(1)
+                                        verticalMovement -= dragThreshold
+                                    }
+                                    while (verticalMovement <= -dragThreshold) {
+                                        onReorder(-1)
+                                        verticalMovement += dragThreshold
+                                    }
+                                }
+                                change.consume()
+                            }
+                            dragging = false
+                            if (!moved) onLongClick()
+                        }
+                    },
                 shape = RoundedCornerShape(12.dp),
                 color = when {
                     selected -> MaterialTheme.colorScheme.secondaryContainer
@@ -799,23 +837,6 @@ private fun TaskRow(
                         IconButton(onClick = onStar) {
                             Icon(if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Star task", tint = if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (reorderable) Column(
-                            modifier = Modifier.width(28.dp).pointerInput(task.id) {
-                                var total = 0f
-                                detectDragGestures(
-                                    onDragStart = { dragging = true },
-                                    onDragEnd = { total = 0f; dragging = false },
-                                    onDragCancel = { total = 0f; dragging = false },
-                                    onDrag = { change, delta ->
-                                        total += delta.y
-                                        if (total > 36f) { onReorder(1); total = 0f }
-                                        if (total < -36f) { onReorder(-1); total = 0f }
-                                        change.consume()
-                                    },
-                                )
-                            },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) { Icon(Icons.Rounded.DragHandle, "Reorder task", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                     } else if (selected) {
                         Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary)
                     }
@@ -894,7 +915,7 @@ private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove:
             lists.forEach { list ->
                 Surface(
                     modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onMove(list.id) }),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
