@@ -6,8 +6,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -300,9 +306,11 @@ private fun AllListsScreen(
                 val state = rememberSwipeToDismissBoxState()
                 LaunchedEffect(state.currentValue) {
                     if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
-                        val result = snackbar.showSnackbar("List deleted", "Undo")
-                        if (result != SnackbarResult.ActionPerformed) model.dao.deleteList(list.id)
-                        state.reset()
+                        scope.launch {
+                            val result = snackbar.showSnackbar("List deleted", "Undo")
+                            if (result != SnackbarResult.ActionPerformed) model.dao.deleteList(list.id)
+                            state.reset()
+                        }
                     }
                 }
                 SwipeToDismissBox(
@@ -323,6 +331,7 @@ private fun AllListsScreen(
                             modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenList(list.id, SMART_LIST) }),
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 2.dp,
                         ) {
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
@@ -399,6 +408,7 @@ private fun SmartCard(label: String, icon: androidx.compose.ui.graphics.vector.I
         modifier = modifier.height(104.dp).combinedClickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -582,6 +592,7 @@ private fun TaskListDetailScreen(
                             modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 2.dp,
                         ) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${if (showCompleted) "Hide" else "Show"} Completed (${completed.size})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -725,6 +736,27 @@ private fun TaskRow(
     reorderable: Boolean = true,
 ) {
     var dragging by remember(task.id) { mutableStateOf(false) }
+    var exitAction by remember(task.id) { mutableStateOf<(() -> Unit)?>(null) }
+    val visibilityState = remember(task.id) { MutableTransitionState(true) }
+    LaunchedEffect(visibilityState.currentState, visibilityState.isIdle) {
+        if (!visibilityState.currentState && visibilityState.isIdle) {
+            val action = exitAction
+            exitAction = null
+            action?.invoke()
+        }
+    }
+    LaunchedEffect(task.isCompleted) {
+        if (task.isCompleted) visibilityState.targetState = true
+    }
+    fun animateExit(action: () -> Unit) {
+        if (visibilityState.targetState) {
+            exitAction = action
+            visibilityState.targetState = false
+        }
+    }
+    fun completeTask() {
+        if (task.isCompleted) onComplete() else animateExit(onComplete)
+    }
     val elevation by animateDpAsState(
         targetValue = if (dragging) 8.dp else 0.dp,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
@@ -738,112 +770,127 @@ private fun TaskRow(
     val swipeState = rememberSwipeToDismissBoxState()
     LaunchedEffect(swipeState.currentValue) {
         when (swipeState.currentValue) {
-            SwipeToDismissBoxValue.EndToStart -> onDelete()
-            SwipeToDismissBoxValue.StartToEnd -> onComplete()
+            SwipeToDismissBoxValue.EndToStart -> animateExit(onDelete)
+            SwipeToDismissBoxValue.StartToEnd -> {
+                if (task.isCompleted) {
+                    onComplete()
+                    swipeState.reset()
+                } else {
+                    animateExit(onComplete)
+                }
+            }
             else -> Unit
         }
-        if (swipeState.currentValue != SwipeToDismissBoxValue.Settled) swipeState.reset()
     }
-    SwipeToDismissBox(
-        state = swipeState,
-        enableDismissFromStartToEnd = true,
-        enableDismissFromEndToStart = true,
-        backgroundContent = {
-            val isDelete = swipeState.dismissDirection == SwipeToDismissBoxValue.EndToStart
-            Surface(
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
-                color = if (isDelete) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Box(Modifier.padding(horizontal = 18.dp), contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart) {
-                    Icon(if (isDelete) Icons.Rounded.Delete else Icons.Rounded.Check, null, tint = if (isDelete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer)
+    AnimatedVisibility(
+        modifier = modifier.fillMaxWidth(),
+        visibleState = visibilityState,
+        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
+            expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
+            shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+    ) {
+        SwipeToDismissBox(
+            modifier = Modifier.fillMaxWidth(),
+            state = swipeState,
+            enableDismissFromStartToEnd = true,
+            enableDismissFromEndToStart = true,
+            backgroundContent = {
+                val isDelete = swipeState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+                Surface(
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+                    color = if (isDelete) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Box(Modifier.padding(horizontal = 18.dp), contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart) {
+                        Icon(if (isDelete) Icons.Rounded.Delete else Icons.Rounded.Check, null, tint = if (isDelete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
                 }
-            }
-        },
-        content = {
-            Surface(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .combinedClickable(onClick = onClick)
-                    .pointerInput(task.id, reorderable) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            if (down.isConsumed) return@awaitEachGesture
-                            val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                            longPress.consume()
+            },
+            content = {
+                Surface(
+                    modifier = Modifier.fillMaxWidth()
+                        .combinedClickable(onClick = onClick)
+                        .pointerInput(task.id, reorderable) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                if (down.isConsumed) return@awaitEachGesture
+                                val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                                longPress.consume()
 
-                            var moved = false
-                            var draggingStarted = false
-                            var totalMovement = 0f
-                            var verticalMovement = 0f
-                            val dragThreshold = 48.dp.toPx()
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
+                                var moved = false
+                                var draggingStarted = false
+                                var totalMovement = 0f
+                                var verticalMovement = 0f
+                                val dragThreshold = 48.dp.toPx()
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    val delta = change.positionChange()
+                                    totalMovement += hypot(delta.x, delta.y)
+                                    verticalMovement += delta.y
+                                    if (totalMovement > viewConfiguration.touchSlop) moved = true
+                                    if (reorderable && abs(verticalMovement) > viewConfiguration.touchSlop) {
+                                        draggingStarted = true
+                                        dragging = true
+                                    }
+                                    if (draggingStarted) {
+                                        while (verticalMovement >= dragThreshold) {
+                                            onReorder(1)
+                                            verticalMovement -= dragThreshold
+                                        }
+                                        while (verticalMovement <= -dragThreshold) {
+                                            onReorder(-1)
+                                            verticalMovement += dragThreshold
+                                        }
+                                    }
                                     change.consume()
-                                    break
                                 }
-                                val delta = change.positionChange()
-                                totalMovement += hypot(delta.x, delta.y)
-                                verticalMovement += delta.y
-                                if (totalMovement > viewConfiguration.touchSlop) moved = true
-                                if (reorderable && abs(verticalMovement) > viewConfiguration.touchSlop) {
-                                    draggingStarted = true
-                                    dragging = true
-                                }
-                                if (draggingStarted) {
-                                    while (verticalMovement >= dragThreshold) {
-                                        onReorder(1)
-                                        verticalMovement -= dragThreshold
-                                    }
-                                    while (verticalMovement <= -dragThreshold) {
-                                        onReorder(-1)
-                                        verticalMovement += dragThreshold
-                                    }
-                                }
-                                change.consume()
+                                dragging = false
+                                if (!moved) onLongClick()
                             }
-                            dragging = false
-                            if (!moved) onLongClick()
-                        }
+                        },
+                    shape = RoundedCornerShape(12.dp),
+                    color = when {
+                        selected -> MaterialTheme.colorScheme.secondaryContainer
+                        dragging -> containerColor
+                        else -> containerColor
                     },
-                shape = RoundedCornerShape(12.dp),
-                color = when {
-                    selected -> MaterialTheme.colorScheme.secondaryContainer
-                    dragging -> containerColor
-                    else -> containerColor
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                shadowElevation = if (selected) 2.dp else elevation,
-            ) {
-                Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = task.isCompleted, onCheckedChange = { onComplete() })
-                    Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
-                        Text(
-                            task.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f) else MaterialTheme.colorScheme.onSurface,
-                            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                        )
-                        if (source != null || task.dueDate != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
-                                source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
-                                task.dueDate?.let { Text(dateLabel(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
+                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    shadowElevation = if (dragging) elevation else 2.dp,
+                ) {
+                    Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = task.isCompleted, onCheckedChange = { completeTask() })
+                        Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
+                            Text(
+                                task.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f) else MaterialTheme.colorScheme.onSurface,
+                                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                            )
+                            if (source != null || task.dueDate != null) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
+                                    source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
+                                    task.dueDate?.let { Text(dateLabel(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
+                                }
                             }
                         }
-                    }
-                    if (!selectionMode) {
-                        IconButton(onClick = onStar) {
-                            Icon(if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Star task", tint = if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!selectionMode) {
+                            IconButton(onClick = onStar) {
+                                Icon(if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Star task", tint = if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else if (selected) {
+                            Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary)
                         }
-                    } else if (selected) {
-                        Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -917,6 +964,7 @@ private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove:
                     modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onMove(list.id) }),
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(12.dp),
+                    shadowElevation = 2.dp,
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(listIcon(list.iconName), null, tint = MaterialTheme.colorScheme.primary)
