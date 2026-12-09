@@ -1,0 +1,149 @@
+package com.example.blist.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TaskDao {
+    @Query("SELECT * FROM task_lists ORDER BY isInbox DESC, sortOrder ASC, id ASC")
+    fun observeLists(): Flow<List<TaskList>>
+
+    @Query("SELECT * FROM task_lists ORDER BY isInbox DESC, sortOrder ASC, id ASC")
+    suspend fun getLists(): List<TaskList>
+
+    @Query("SELECT * FROM task_lists WHERE isInbox = 1 LIMIT 1")
+    fun observeInbox(): Flow<TaskList?>
+
+    @Query("SELECT * FROM task_lists WHERE isInbox = 1 LIMIT 1")
+    suspend fun getInbox(): TaskList?
+
+    @Query("SELECT * FROM task_lists WHERE id = :id LIMIT 1")
+    fun observeList(id: Long): Flow<TaskList?>
+
+    @Query("SELECT COUNT(*) FROM task_items WHERE listId = :listId AND deletedAt IS NULL AND isCompleted = 0")
+    fun observeActiveCount(listId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0")
+    fun observeAllActiveCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isStarred = 1")
+    fun observeStarredCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND dueDate < :tomorrow")
+    fun observeTodayCount(tomorrow: Long): Flow<Int>
+
+    @Query("SELECT * FROM task_items WHERE listId = :listId AND deletedAt IS NULL ORDER BY isCompleted ASC, isStarred DESC, sortOrder ASC, createdAt DESC")
+    fun observeTasksForList(listId: Long): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isStarred = 1 ORDER BY sortOrder ASC, createdAt DESC")
+    fun observeStarredTasks(): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND dueDate < :tomorrow ORDER BY dueDate ASC, isStarred DESC, sortOrder ASC")
+    fun observeTodayTasks(tomorrow: Long): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL ORDER BY isCompleted ASC, isStarred DESC, sortOrder ASC, createdAt DESC")
+    fun observeAllTasks(): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL ORDER BY listId ASC, sortOrder ASC")
+    suspend fun getAllActiveTasks(): List<TaskItem>
+
+    @Query("SELECT * FROM task_items")
+    suspend fun getAllTasksIncludingCompleted(): List<TaskItem>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertList(list: TaskList): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLists(lists: List<TaskList>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTask(task: TaskItem): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTasks(tasks: List<TaskItem>)
+
+    @Query("UPDATE task_items SET sortOrder = sortOrder + 1 WHERE listId = :listId AND deletedAt IS NULL AND sortOrder >= 0")
+    suspend fun shiftActiveTasks(listId: Long)
+
+    @Transaction
+    suspend fun insertAtTop(task: TaskItem): Long {
+        shiftActiveTasks(task.listId)
+        return insertTask(task.copy(sortOrder = 0))
+    }
+
+    @Query("UPDATE task_items SET isCompleted = :completed WHERE id = :id")
+    suspend fun setCompleted(id: Long, completed: Boolean)
+
+    @Query("UPDATE task_items SET isStarred = :starred WHERE id = :id")
+    suspend fun setStarred(id: Long, starred: Boolean)
+
+    @Query("UPDATE task_items SET deletedAt = :deletedAt WHERE id = :id")
+    suspend fun setDeletedAt(id: Long, deletedAt: Long?)
+
+    @Query("UPDATE task_items SET deletedAt = :deletedAt WHERE id IN (:ids)")
+    suspend fun setDeletedAt(ids: List<Long>, deletedAt: Long?)
+
+    @Query("UPDATE task_items SET isStarred = :starred WHERE id IN (:ids)")
+    suspend fun setStarred(ids: List<Long>, starred: Boolean)
+
+    @Query("UPDATE task_items SET listId = :listId, sortOrder = :sortOrder WHERE id = :id")
+    suspend fun moveTask(id: Long, listId: Long, sortOrder: Int)
+
+    @Transaction
+    suspend fun moveTasks(ids: List<Long>, listId: Long) {
+        ids.forEachIndexed { index, id -> moveTask(id, listId, index) }
+    }
+
+    @Transaction
+    suspend fun saveAndMoveTask(
+        id: Long,
+        listId: Long,
+        title: String,
+        notes: String?,
+        starred: Boolean,
+        dueDate: Long?,
+    ) {
+        updateDetails(id, title, notes, starred, dueDate)
+        moveTask(id, listId, 0)
+    }
+
+    @Query("UPDATE task_items SET title = :title, notes = :notes, isStarred = :starred, dueDate = :dueDate WHERE id = :id")
+    suspend fun updateDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?)
+
+    @Query("UPDATE task_items SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateTaskOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE task_lists SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateListOrder(id: Long, sortOrder: Int)
+
+    @Transaction
+    suspend fun reorderTasks(ids: List<Long>) {
+        ids.forEachIndexed { index, id -> updateTaskOrder(id, index) }
+    }
+
+    @Transaction
+    suspend fun reorderLists(ids: List<Long>) {
+        ids.forEachIndexed { index, id -> updateListOrder(id, index) }
+    }
+
+    @Query("DELETE FROM task_lists WHERE id = :id AND isInbox = 0")
+    suspend fun deleteList(id: Long)
+
+    @Transaction
+    suspend fun replaceBackup(lists: List<TaskList>, tasks: List<TaskItem>) {
+        clearTasks()
+        clearLists()
+        insertLists(lists)
+        insertTasks(tasks)
+    }
+
+    @Query("DELETE FROM task_items")
+    suspend fun clearTasks()
+
+    @Query("DELETE FROM task_lists")
+    suspend fun clearLists()
+}

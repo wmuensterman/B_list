@@ -1,0 +1,929 @@
+package com.example.blist
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.blist.data.TaskItem
+import com.example.blist.data.TaskList
+import com.example.blist.data.TaskViewModel
+import com.example.blist.ui.BListTheme
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { BListTheme { BListApp() } }
+    }
+}
+
+private const val SMART_LIST = "list"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BListApp(model: TaskViewModel = viewModel()) {
+    val navController = rememberNavController()
+    val lists by model.lists.collectAsState()
+    val inbox by model.inbox.collectAsState()
+    LaunchedEffect(inbox?.id) {
+        inbox?.let { list ->
+            if (navController.currentDestination?.route == "lists") {
+                navController.navigate("detail/${list.id}?smartView=$SMART_LIST")
+            }
+        }
+    }
+    NavHost(
+        navController = navController,
+        startDestination = "lists",
+        enterTransition = { slideInHorizontally { it / 4 } + fadeIn() + scaleIn(initialScale = .98f) },
+        exitTransition = { slideOutHorizontally { -it / 8 } + fadeOut() },
+        popEnterTransition = { slideInHorizontally { -it / 4 } + fadeIn() + scaleIn(initialScale = .98f) },
+        popExitTransition = { slideOutHorizontally { it / 6 } + fadeOut() + scaleOut(targetScale = .98f) },
+    ) {
+        composable("lists") {
+            AllListsScreen(model, lists) { id, smart ->
+                navController.navigate("detail/$id?smartView=$smart")
+            }
+        }
+        composable(
+            route = "detail/{listId}?smartView={smartView}",
+            arguments = listOf(
+                navArgument("listId") { type = NavType.LongType },
+                navArgument("smartView") { type = NavType.StringType; defaultValue = SMART_LIST },
+            ),
+        ) { entry ->
+            val id = entry.arguments?.getLong("listId") ?: -1L
+            val smart = entry.arguments?.getString("smartView") ?: SMART_LIST
+            TaskListDetailScreen(
+                model = model,
+                listId = id.takeIf { it > 0 },
+                smartView = smart,
+                lists = lists,
+                onBack = { navController.popBackStack() },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun AllListsScreen(
+    model: TaskViewModel,
+    lists: List<TaskList>,
+    onOpenList: (Long, String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    var creatingList by remember { mutableStateOf(false) }
+    var listName by remember { mutableStateOf("") }
+    var newListIcon by remember { mutableStateOf("folder") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val dbLists = model.dao.getLists()
+                val tasks = model.dao.getAllTasksIncludingCompleted()
+                val json = JSONObject().put("version", 1)
+                json.put("lists", JSONArray().apply {
+                    dbLists.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("iconName", it.iconName).put("sortOrder", it.sortOrder).put("isInbox", it.isInbox)) }
+                })
+                json.put("tasks", JSONArray().apply {
+                    tasks.forEach {
+                        put(JSONObject().put("id", it.id).put("listId", it.listId).put("title", it.title).put("notes", it.notes)
+                            .put("isCompleted", it.isCompleted).put("isStarred", it.isStarred).put("dueDate", it.dueDate)
+                            .put("sortOrder", it.sortOrder).put("createdAt", it.createdAt).put("deletedAt", it.deletedAt))
+                    }
+                })
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json.toString(2)) }
+                    ?: error("Could not write backup")
+                snackbar.showSnackbar("Backup saved")
+            } catch (error: Exception) {
+                snackbar.showSnackbar("Could not create backup: ${error.message ?: "write failed"}")
+            }
+        }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not read backup")
+                val root = JSONObject(json)
+                val restoredLists = root.getJSONArray("lists").let { array ->
+                    (0 until array.length()).map { i ->
+                        val obj = array.getJSONObject(i)
+                        TaskList(obj.getLong("id"), obj.getString("name"), obj.optString("iconName").takeUnless { it == "null" || it.isBlank() }, obj.getInt("sortOrder"), obj.getBoolean("isInbox"))
+                    }
+                }
+                val restoredTasks = root.getJSONArray("tasks").let { array ->
+                    (0 until array.length()).map { i ->
+                        val obj = array.getJSONObject(i)
+                        TaskItem(obj.getLong("id"), obj.getLong("listId"), obj.getString("title"), obj.optString("notes").takeUnless { it == "null" },
+                            obj.getBoolean("isCompleted"), obj.optBoolean("isStarred"), obj.optLong("dueDate").takeIf { !obj.isNull("dueDate") },
+                            obj.getInt("sortOrder"), obj.getLong("createdAt"), obj.optLong("deletedAt").takeIf { !obj.isNull("deletedAt") })
+                    }
+                }
+                require(restoredLists.any { it.isInbox }) { "Backup must contain Inbox" }
+                model.dao.replaceBackup(restoredLists, restoredTasks)
+                snackbar.showSnackbar("Backup restored")
+            } catch (error: Exception) {
+                snackbar.showSnackbar("Could not restore backup: ${error.message ?: "invalid file"}")
+            }
+        }
+    }
+
+    val inbox = lists.firstOrNull { it.isInbox }
+    val inboxCount by (inbox?.let { model.dao.observeActiveCount(it.id) } ?: model.dao.observeAllActiveCount()).collectAsState(initial = 0)
+    val starredCount by model.dao.observeStarredCount().collectAsState(initial = 0)
+    val todayCount by model.dao.observeTodayCount(model.tomorrowStart()).collectAsState(initial = 0)
+    val allCount by model.dao.observeAllActiveCount().collectAsState(initial = 0)
+    var orderedLists by remember(lists) { mutableStateOf(lists.filterNot { it.isInbox }) }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            LargeTopAppBar(
+                title = { if (searchOpen) {
+                    OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search lists") }, modifier = Modifier.fillMaxWidth())
+                } else Text("Lists") },
+                actions = {
+                    IconButton(onClick = { searchOpen = !searchOpen; query = "" }) { Icon(Icons.Rounded.Search, "Search") }
+                    IconButton(onClick = { createBackup.launch("b-list-backup.json") }) { Icon(Icons.Rounded.Upload, "Backup & Restore") }
+                    IconButton(onClick = { openBackup.launch(arrayOf("application/json", "text/*")) }) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { creatingList = true },
+                icon = { Icon(Icons.Rounded.Add, null) },
+                text = { Text("New List") },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "smart-views") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SmartCard("Inbox", Icons.Rounded.Inbox, inboxCount, Modifier.weight(1f)) {
+                            inbox?.let { onOpenList(it.id, SMART_LIST) }
+                        }
+                        SmartCard("Starred", Icons.Rounded.Star, starredCount, Modifier.weight(1f)) { onOpenList(-1, "starred") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SmartCard("Today", Icons.Rounded.Today, todayCount, Modifier.weight(1f)) { onOpenList(-1, "today") }
+                        SmartCard("All Tasks", Icons.AutoMirrored.Rounded.List, allCount, Modifier.weight(1f)) { onOpenList(-1, "all") }
+                    }
+                }
+            }
+            item(key = "my-lists-header") { Text("My Lists", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 2.dp)) }
+            itemsIndexed(orderedLists.filter { it.name.contains(query, ignoreCase = true) }, key = { _, list -> "list-${list.id}" }) { index, list ->
+                val count by model.dao.observeActiveCount(list.id).collectAsState(initial = 0)
+                val state = rememberSwipeToDismissBoxState()
+                LaunchedEffect(state.currentValue) {
+                    if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
+                        val result = snackbar.showSnackbar("List deleted", "Undo")
+                        if (result != SnackbarResult.ActionPerformed) model.dao.deleteList(list.id)
+                        state.reset()
+                    }
+                }
+                SwipeToDismissBox(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                        placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    ),
+                    state = state,
+                    enableDismissFromStartToEnd = false,
+                    backgroundContent = {
+                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterEnd) {
+                            Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    },
+                    content = {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenList(list.id, SMART_LIST) }),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
+                                Spacer(Modifier.width(12.dp))
+                                Text(list.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                CountBadge(count)
+                                Icon(Icons.Rounded.DragHandle, "Reorder", modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .size(22.dp)
+                                    .pointerInput(orderedLists, index) {
+                                        var drag = 0f
+                                        detectDragGestures(
+                                            onDragEnd = { drag = 0f },
+                                            onDragCancel = { drag = 0f },
+                                            onDrag = { change, amount ->
+                                                drag += amount.y
+                                                if (drag > 54 && index < orderedLists.lastIndex) {
+                                                    orderedLists = orderedLists.toMutableList().apply { add(index + 1, removeAt(index)) }.also { moved ->
+                                                        scope.launch { model.dao.reorderLists(moved.map { it.id }) }
+                                                    }
+                                                    drag -= 54
+                                                } else if (drag < -54 && index > 0) {
+                                                    orderedLists = orderedLists.toMutableList().apply { add(index - 1, removeAt(index)) }.also { moved ->
+                                                        scope.launch { model.dao.reorderLists(moved.map { it.id }) }
+                                                    }
+                                                    drag += 54
+                                                }
+                                                change.consume()
+                                            },
+                                        )
+                                    })
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+    if (creatingList) {
+        AlertDialog(
+            onDismissRequest = { creatingList = false; listName = ""; newListIcon = "folder" },
+            title = { Text("Create a list") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(listName, { listName = it }, label = { Text("List name") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        listOf("folder", "star", "today", "work").forEach { icon ->
+                            IconButton(onClick = { newListIcon = icon }) {
+                                Icon(listIcon(icon), icon, tint = if (newListIcon == icon) listTint(icon) else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = listName.trim()
+                    if (name.isNotEmpty()) scope.launch {
+                        model.dao.insertList(TaskList(name = name, iconName = newListIcon, sortOrder = lists.size))
+                        creatingList = false
+                        listName = ""
+                        newListIcon = "folder"
+                    }
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { creatingList = false; listName = ""; newListIcon = "folder" }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun SmartCard(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier.height(104.dp).combinedClickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                CountBadge(count)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountBadge(count: Int) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
+        Text(count.toString(), modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun TaskListDetailScreen(
+    model: TaskViewModel,
+    listId: Long?,
+    smartView: String,
+    lists: List<TaskList>,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val snackbar = remember { SnackbarHostState() }
+    val inbox = lists.firstOrNull { it.isInbox }
+    val realListId = listId ?: inbox?.id
+    val taskFlow = remember(realListId, smartView) { model.tasks(realListId, smartView) }
+    val tasks by taskFlow.collectAsState(initial = emptyList())
+    val title = when (smartView) {
+        "starred" -> "Starred"
+        "today" -> "Today"
+        "all" -> "All Tasks"
+        else -> lists.firstOrNull { it.id == realListId }?.name ?: "Inbox"
+    }
+    var input by rememberSaveable { mutableStateOf("") }
+    var preStar by rememberSaveable { mutableStateOf(smartView == "starred") }
+    var preDate by rememberSaveable { mutableStateOf(smartView == "today") }
+    var entryDueDate by rememberSaveable { mutableStateOf<Long?>(null) }
+    var dateDialog by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var editing by remember { mutableStateOf<TaskItem?>(null) }
+    var moveTaskIds by remember { mutableStateOf<List<Long>?>(null) }
+    var showCompleted by rememberSaveable { mutableStateOf(false) }
+    val isSelection = selectedIds.isNotEmpty()
+    BackHandler(enabled = isSelection) { selectedIds = emptySet() }
+    val completed = tasks.filter { it.isCompleted }
+    val active = tasks.filterNot { it.isCompleted }
+
+    fun insertLines(raw: String) {
+        val lines = raw.split('\n').map(String::trim).filter(String::isNotEmpty)
+        if (lines.isEmpty()) return
+        scope.launch {
+            val target = if (smartView == "list") realListId else inbox?.id
+            if (target == null) {
+                snackbar.showSnackbar("Inbox is not ready yet")
+                return@launch
+            }
+            val due = if (preDate || smartView == "today") entryDueDate ?: model.todayStart() else null
+            lines.asReversed().forEach { model.dao.insertAtTop(TaskItem(listId = target, title = it, isStarred = preStar || smartView == "starred", dueDate = due)) }
+            input = ""
+            preStar = smartView == "starred"
+            preDate = smartView == "today"
+            entryDueDate = null
+            keyboard?.show()
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    if (isSelection) Text("${selectedIds.size} selected")
+                    else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                navigationIcon = {
+                    IconButton(onClick = { if (isSelection) selectedIds = emptySet() else onBack() }) {
+                        Icon(if (isSelection) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (isSelection) "Clear selection" else "Back")
+                    }
+                },
+                actions = {
+                    if (isSelection) {
+                        IconButton(onClick = { selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet() }) {
+                            Icon(Icons.Rounded.CheckCircle, "Select all or clear")
+                        }
+                        IconButton(onClick = {
+                            scope.launch {
+                                val starred = selectedIds.any { id -> tasks.firstOrNull { it.id == id }?.isStarred == false }
+                                model.dao.setStarred(selectedIds.toList(), starred)
+                            }
+                        }) { Icon(Icons.Rounded.Star, "Star selected") }
+                        IconButton(onClick = { moveTaskIds = selectedIds.toList() }) { Icon(Icons.Rounded.Folder, "Move to list") }
+                        IconButton(onClick = {
+                            val ids = selectedIds.toList()
+                            scope.launch {
+                                model.dao.setDeletedAt(ids, System.currentTimeMillis())
+                                selectedIds = emptySet()
+                                val result = snackbar.showSnackbar("Tasks deleted", "Undo")
+                                if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(ids, null)
+                            }
+                        }) { Icon(Icons.Rounded.Delete, "Delete selected") }
+                    } else {
+                        IconButton(onClick = { showCompleted = !showCompleted }) {
+                            Icon(Icons.Rounded.CheckCircle, "Completed tasks")
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            EntryBar(
+                value = input,
+                onValueChange = { value ->
+                    if ('\n' in value) {
+                        val lines = value.split('\n')
+                        input = lines.last()
+                        insertLines(lines.dropLast(1).joinToString("\n"))
+                    } else input = value
+                },
+                starred = preStar,
+                onStarToggle = { preStar = !preStar },
+                dated = preDate || entryDueDate != null,
+                onDateToggle = {
+                    if (preDate || entryDueDate != null) {
+                        preDate = false
+                        entryDueDate = null
+                    } else dateDialog = true
+                },
+                onSubmit = { insertLines(input) },
+                enabled = !isSelection && realListId != null,
+            )
+        },
+    ) { padding ->
+        if (active.isEmpty() && completed.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(active, key = { it.id }) { task ->
+                    TaskRow(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                            placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        ),
+                        task = task,
+                        source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
+                        selected = task.id in selectedIds,
+                        selectionMode = isSelection,
+                        onClick = { if (isSelection) selectedIds = selectedIds.toMutableSet().apply { if (task.id in this) remove(task.id) else add(task.id) } else editing = task },
+                        onLongClick = { selectedIds = selectedIds + task.id },
+                        onStar = { scope.launch { model.dao.setStarred(task.id, !task.isStarred) } },
+                        onComplete = { scope.launch { model.dao.setCompleted(task.id, !task.isCompleted) } },
+                        onDelete = {
+                            scope.launch {
+                                model.dao.setDeletedAt(task.id, System.currentTimeMillis())
+                                val result = snackbar.showSnackbar("Task deleted", "Undo")
+                                if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(task.id, null)
+                            }
+                        },
+                        onReorder = { direction -> scope.launch { reorderTaskGroup(model, tasks, task, direction) } },
+                        reorderable = smartView == "list",
+                    )
+                }
+                if (completed.isNotEmpty()) {
+                    item(key = "completed-header") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${if (showCompleted) "Hide" else "Show"} Completed (${completed.size})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                Icon(if (showCompleted) Icons.Rounded.Close else Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (showCompleted) items(completed, key = { it.id }) { task ->
+                        TaskRow(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            ),
+                            task = task,
+                            source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
+                            selected = task.id in selectedIds,
+                            selectionMode = isSelection,
+                            onClick = { if (isSelection) selectedIds = selectedIds.toMutableSet().apply { if (task.id in this) remove(task.id) else add(task.id) } else editing = task },
+                            onLongClick = { selectedIds = selectedIds + task.id },
+                            onStar = { scope.launch { model.dao.setStarred(task.id, !task.isStarred) } },
+                            onComplete = { scope.launch { model.dao.setCompleted(task.id, !task.isCompleted) } },
+                            onDelete = {
+                                scope.launch {
+                                    model.dao.setDeletedAt(task.id, System.currentTimeMillis())
+                                    val result = snackbar.showSnackbar("Task deleted", "Undo")
+                                    if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(task.id, null)
+                                }
+                            },
+                            onReorder = {},
+                            reorderable = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (dateDialog) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = model.todayStart())
+        DatePickerDialog(
+            onDismissRequest = { dateDialog = false },
+            confirmButton = {
+                TextButton(onClick = { entryDueDate = dateState.selectedDateMillis; preDate = true; dateDialog = false }) { Text("Set date") }
+            },
+            dismissButton = { TextButton(onClick = { dateDialog = false }) { Text("Cancel") } },
+        ) { DatePicker(state = dateState) }
+    }
+    editing?.let { task ->
+        TaskDetailSheet(task, lists, model, onDismiss = { editing = null }, onMove = { id, editedTitle, notes, starred, dueDate ->
+            scope.launch {
+                model.dao.saveAndMoveTask(task.id, id, editedTitle, notes, starred, dueDate)
+                editing = null
+            }
+        })
+    }
+    moveTaskIds?.let { ids ->
+        MoveTasksSheet(lists, onDismiss = { moveTaskIds = null }) { target ->
+            scope.launch {
+                model.dao.moveTasks(ids, target)
+                selectedIds = emptySet()
+                moveTaskIds = null
+            }
+        }
+    }
+}
+
+private suspend fun reorderTaskGroup(model: TaskViewModel, tasks: List<TaskItem>, task: TaskItem, direction: Int) {
+    val group = tasks.filter { it.isCompleted == task.isCompleted && it.isStarred == task.isStarred }
+    val index = group.indexOfFirst { it.id == task.id }
+    val target = (index + direction).coerceIn(0, group.lastIndex)
+    if (index == target) return
+    val reordered = group.toMutableList().apply { add(target, removeAt(index)) }
+    model.dao.reorderTasks(reordered.map { it.id })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EntryBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    starred: Boolean,
+    onStarToggle: () -> Unit,
+    dated: Boolean,
+    onDateToggle: () -> Unit,
+    onSubmit: () -> Unit,
+    enabled: Boolean,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.weight(1f)) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    singleLine = false,
+                    maxLines = 1,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        onSubmit()
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    }),
+                    modifier = Modifier.focusRequester(focusRequester).padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth(),
+                    decorationBox = { inner ->
+                        if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        inner()
+                    },
+                )
+            }
+            IconButton(onClick = onStarToggle, enabled = enabled) {
+                Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onDateToggle, enabled = enabled) {
+                Icon(Icons.Rounded.CalendarMonth, "Set due today", tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun TaskRow(
+    modifier: Modifier = Modifier,
+    task: TaskItem,
+    source: String?,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onStar: () -> Unit,
+    onComplete: () -> Unit,
+    onDelete: () -> Unit,
+    onReorder: (Int) -> Unit,
+    reorderable: Boolean = true,
+) {
+    var dragging by remember(task.id) { mutableStateOf(false) }
+    val elevation by animateDpAsState(
+        targetValue = if (dragging) 8.dp else 0.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "task drag elevation",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "task drag surface",
+    )
+    val swipeState = rememberSwipeToDismissBoxState()
+    LaunchedEffect(swipeState.currentValue) {
+        when (swipeState.currentValue) {
+            SwipeToDismissBoxValue.EndToStart -> onDelete()
+            SwipeToDismissBoxValue.StartToEnd -> onComplete()
+            else -> Unit
+        }
+        if (swipeState.currentValue != SwipeToDismissBoxValue.Settled) swipeState.reset()
+    }
+    SwipeToDismissBox(
+        state = swipeState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            val isDelete = swipeState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            Surface(
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+                color = if (isDelete) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Box(Modifier.padding(horizontal = 18.dp), contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart) {
+                    Icon(if (isDelete) Icons.Rounded.Delete else Icons.Rounded.Check, null, tint = if (isDelete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+        },
+        content = {
+            Surface(
+                modifier = modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                shape = RoundedCornerShape(12.dp),
+                color = when {
+                    selected -> MaterialTheme.colorScheme.secondaryContainer
+                    dragging -> containerColor
+                    else -> containerColor
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                shadowElevation = if (selected) 2.dp else elevation,
+            ) {
+                Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = task.isCompleted, onCheckedChange = { onComplete() })
+                    Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
+                        Text(
+                            task.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f) else MaterialTheme.colorScheme.onSurface,
+                            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                        )
+                        if (source != null || task.dueDate != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
+                                source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
+                                task.dueDate?.let { Text(dateLabel(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
+                            }
+                        }
+                    }
+                    if (!selectionMode) {
+                        IconButton(onClick = onStar) {
+                            Icon(if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Star task", tint = if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (reorderable) Column(
+                            modifier = Modifier.width(28.dp).pointerInput(task.id) {
+                                var total = 0f
+                                detectDragGestures(
+                                    onDragStart = { dragging = true },
+                                    onDragEnd = { total = 0f; dragging = false },
+                                    onDragCancel = { total = 0f; dragging = false },
+                                    onDrag = { change, delta ->
+                                        total += delta.y
+                                        if (total > 36f) { onReorder(1); total = 0f }
+                                        if (total < -36f) { onReorder(-1); total = 0f }
+                                        change.consume()
+                                    },
+                                )
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) { Icon(Icons.Rounded.DragHandle, "Reorder task", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                    } else if (selected) {
+                        Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TaskDetailSheet(
+    task: TaskItem,
+    lists: List<TaskList>,
+    model: TaskViewModel,
+    onDismiss: () -> Unit,
+    onMove: (Long, String, String?, Boolean, Long?) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var title by remember(task.id) { mutableStateOf(task.title) }
+    var notes by remember(task.id) { mutableStateOf(task.notes.orEmpty()) }
+    var starred by remember(task.id) { mutableStateOf(task.isStarred) }
+    var due by remember(task.id) { mutableStateOf(task.dueDate) }
+    var dateDialog by remember { mutableStateOf(false) }
+    var listDialog by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss, contentWindowInsets = { WindowInsets(0) }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Task details", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                IconButton(onClick = { starred = !starred }) { Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = {
+                    scope.launch {
+                        if (title.isNotBlank()) model.dao.updateDetails(task.id, title.trim(), notes.takeIf(String::isNotBlank), starred, due)
+                        onDismiss()
+                    }
+                }) { Icon(Icons.Rounded.Check, "Save") }
+            }
+            OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { dateDialog = true }) { Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(6.dp)); Text(due?.let(::dateLabel) ?: "Add due date") }
+                TextButton(onClick = { listDialog = true }) { Icon(Icons.Rounded.Folder, null); Spacer(Modifier.width(6.dp)); Text("Move") }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+    if (dateDialog) {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = due ?: model.todayStart())
+        DatePickerDialog(
+            onDismissRequest = { dateDialog = false },
+            confirmButton = { TextButton(onClick = { due = picker.selectedDateMillis; dateDialog = false }) { Text("Save") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { due = null; dateDialog = false }) { Text("Clear") }
+                    TextButton(onClick = { dateDialog = false }) { Text("Cancel") }
+                }
+            },
+        ) { DatePicker(state = picker) }
+    }
+    if (listDialog) {
+        MoveTasksSheet(lists, onDismiss = { listDialog = false }) { target ->
+            if (title.isNotBlank()) {
+                onMove(target, title.trim(), notes.takeIf(String::isNotBlank), starred, due)
+                listDialog = false
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove: (Long) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Move to list", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
+            lists.forEach { list ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onMove(list.id) }),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(listIcon(list.iconName), null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Text(list.name, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun listIcon(name: String?) = when (name) {
+    "inbox" -> Icons.Rounded.Inbox
+    "today" -> Icons.Rounded.Today
+    "star" -> Icons.Rounded.Star
+    "work" -> Icons.Rounded.Work
+    else -> Icons.Rounded.Folder
+}
+
+@Composable
+private fun listTint(name: String?): Color = when (name) {
+    "star" -> MaterialTheme.colorScheme.tertiary
+    "today" -> MaterialTheme.colorScheme.secondary
+    "work" -> MaterialTheme.colorScheme.primary
+    else -> MaterialTheme.colorScheme.primary
+}
+
+private fun dateLabel(millis: Long): String = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(millis))
