@@ -8,8 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -155,8 +157,10 @@ private fun BListApp(model: TaskViewModel = viewModel()) {
     val preferences = remember(context) {
         context.getSharedPreferences(NAVIGATION_PREFERENCES, Context.MODE_PRIVATE)
     }
-    val startDestination = remember(preferences) {
-        preferences.getString(LAST_PAGE_KEY, "lists") ?: "lists"
+    val lastPage = remember(preferences) {
+        preferences.getString(LAST_PAGE_KEY, "lists")
+            ?.takeIf { it == "lists" || it.startsWith("detail/") }
+            ?: "lists"
     }
     val lists by model.lists.collectAsState()
     DisposableEffect(navController, preferences) {
@@ -174,9 +178,38 @@ private fun BListApp(model: TaskViewModel = viewModel()) {
         navController.addOnDestinationChangedListener(listener)
         onDispose { navController.removeOnDestinationChangedListener(listener) }
     }
+    LaunchedEffect(navController, lastPage) {
+        if (lastPage != "lists" && navController.currentDestination?.route == "lists") {
+            navController.navigate(lastPage)
+        }
+    }
     NavHost(
         navController = navController,
-        startDestination = startDestination,
+        startDestination = "lists",
+        enterTransition = {
+            slideIntoContainer(
+                AnimatedContentTransitionScope.SlideDirection.Start,
+                animationSpec = tween(300),
+            )
+        },
+        exitTransition = {
+            slideOutOfContainer(
+                AnimatedContentTransitionScope.SlideDirection.Start,
+                animationSpec = tween(300),
+            )
+        },
+        popEnterTransition = {
+            slideIntoContainer(
+                AnimatedContentTransitionScope.SlideDirection.End,
+                animationSpec = tween(300),
+            )
+        },
+        popExitTransition = {
+            slideOutOfContainer(
+                AnimatedContentTransitionScope.SlideDirection.End,
+                animationSpec = tween(300),
+            )
+        },
     ) {
         composable("lists") {
             AllListsScreen(model, lists) { id, smart ->
