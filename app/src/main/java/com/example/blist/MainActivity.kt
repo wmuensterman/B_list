@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Patterns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -52,6 +53,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -86,6 +88,7 @@ import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.Sailing
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -96,6 +99,7 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -154,10 +158,13 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -189,9 +196,25 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 class MainActivity : ComponentActivity() {
+    private var sharedText by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { BListTheme { BListApp() } }
+        sharedText = sharedTextFromIntent(intent)
+        setContent {
+            BListTheme {
+                BListApp(
+                    sharedText = sharedText,
+                    onSharedTextConsumed = { sharedText = null },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedText = sharedTextFromIntent(intent)
     }
 }
 
@@ -201,10 +224,30 @@ private const val LAST_PAGE_KEY = "lastPage"
 private const val TASK_VIEW_PREFERENCES = "task_view"
 private const val TASK_GROUPING_KEY = "grouping"
 private const val TASK_SORTING_KEY = "sorting"
+private const val SMART_LIST_PREFERENCES = "smart_lists"
+
+private data class SmartListCard(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+    val count: Int,
+    val onClick: () -> Unit,
+)
+
+private fun sharedTextFromIntent(intent: Intent?): String? {
+    if (intent?.action != Intent.ACTION_SEND) return null
+    return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BListApp(model: TaskViewModel = viewModel()) {
+private fun BListApp(
+    sharedText: String?,
+    onSharedTextConsumed: () -> Unit,
+    model: TaskViewModel = viewModel(),
+) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val preferences = remember(context) {
@@ -216,6 +259,19 @@ private fun BListApp(model: TaskViewModel = viewModel()) {
             ?: "lists"
     }
     val lists by model.lists.collectAsState()
+    LaunchedEffect(sharedText, lists) {
+        val text = sharedText?.trim()?.takeIf(String::isNotEmpty)
+        val inbox = lists.firstOrNull { it.isInbox }
+        if (text != null && inbox != null) {
+            model.dao.insertAtTop(
+                TaskItem(
+                    listId = inbox.id,
+                    title = capitalizeSentences(text.replace(Regex("\\s+"), " ")),
+                ),
+            )
+            onSharedTextConsumed()
+        }
+    }
     DisposableEffect(navController, preferences) {
         val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
             val page = when (destination.route) {
@@ -300,6 +356,9 @@ private fun AllListsScreen(
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
     val snackbar = remember { SnackbarHostState() }
+    val smartListPreferences = remember(context) {
+        context.getSharedPreferences(SMART_LIST_PREFERENCES, Context.MODE_PRIVATE)
+    }
     LaunchedEffect(model) {
         val failedReminders = ReminderScheduler.rescheduleAll(context, model.dao)
         if (failedReminders > 0) {
@@ -390,6 +449,35 @@ private fun AllListsScreen(
     val todayCount by model.dao.observeTodayCount(model.tomorrowLocalStart(), model.tomorrowDateOnlyStart()).collectAsState(initial = 0)
     val completedCount by model.dao.observeCompletedCount().collectAsState(initial = 0)
     val allCount by model.dao.observeAllActiveCount().collectAsState(initial = 0)
+    val smartListCards = listOf(
+        SmartListCard("inbox", "Inbox", Icons.Rounded.Inbox, inboxCount) {
+            inbox?.let { onOpenList(it.id, SMART_LIST) }
+        },
+        SmartListCard("star", "Star", Icons.Rounded.Star, starredCount) {
+            onOpenList(-1, "starred")
+        },
+        SmartListCard("up_next", "Up Next", Icons.Rounded.PlayArrow, upNextCount) {
+            onOpenList(-1, "up_next")
+        },
+        SmartListCard("today", "Today", Icons.Rounded.Today, todayCount) {
+            onOpenList(-1, "today")
+        },
+        SmartListCard("completed", "Completed", Icons.Rounded.CheckCircle, completedCount) {
+            onOpenList(-1, "completed")
+        },
+        SmartListCard("all", "All", Icons.AutoMirrored.Rounded.List, allCount) {
+            onOpenList(-1, "all")
+        },
+    )
+    var visibleSmartLists by remember(smartListPreferences) {
+        mutableStateOf(
+            smartListCards
+                .filter { smartListPreferences.getBoolean("show_${it.key}", true) }
+                .map { it.key }
+                .toSet(),
+        )
+    }
+    var smartListSettingsOpen by remember { mutableStateOf(false) }
     var orderedLists by remember(lists) { mutableStateOf(lists.filterNot { it.isInbox }) }
     val visibleLists = orderedLists.filter { it.name.contains(query, ignoreCase = true) }
 
@@ -408,6 +496,10 @@ private fun AllListsScreen(
                         onClick = { searchOpen = !searchOpen; query = "" },
                         tooltip = "Search lists",
                     ) { Icon(Icons.Rounded.Search, "Search lists") }
+                    TopBarIconButton(
+                        onClick = { smartListSettingsOpen = true },
+                        tooltip = "Smart list settings",
+                    ) { Icon(Icons.Rounded.Tune, "Smart list settings") }
                     TopBarIconButton(
                         onClick = { createBackup.launch("b-list-backup.json") },
                         tooltip = "Back up lists",
@@ -433,21 +525,20 @@ private fun AllListsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "smart-views") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SmartCard("Inbox", Icons.Rounded.Inbox, inboxCount, Modifier.weight(1f)) {
-                            inbox?.let { onOpenList(it.id, SMART_LIST) }
-                        }
-                        SmartCard("Starred", Icons.Rounded.Star, starredCount, Modifier.weight(1f)) { onOpenList(-1, "starred") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SmartCard("Up Next", Icons.Rounded.PlayArrow, upNextCount, Modifier.weight(1f)) { onOpenList(-1, "up_next") }
-                        SmartCard("Today", Icons.Rounded.Today, todayCount, Modifier.weight(1f)) { onOpenList(-1, "today") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SmartCard("Completed", Icons.Rounded.CheckCircle, completedCount, Modifier.weight(1f)) { onOpenList(-1, "completed") }
-                        SmartCard("All", Icons.AutoMirrored.Rounded.List, allCount, Modifier.weight(1f)) { onOpenList(-1, "all") }
+            if (visibleSmartLists.isNotEmpty()) {
+                item(key = "smart-views") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        smartListCards
+                            .filter { it.key in visibleSmartLists }
+                            .chunked(2)
+                            .forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    row.forEach { card ->
+                                        SmartCard(card.label, card.icon, card.count, Modifier.weight(1f), card.onClick)
+                                    }
+                                    repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
                     }
                 }
             }
@@ -561,6 +652,38 @@ private fun AllListsScreen(
             dismissButton = { TextButton(onClick = { creatingList = false; listName = ""; newListIcon = "folder" }) { Text("Cancel") } },
         )
     }
+    if (smartListSettingsOpen) {
+        AlertDialog(
+            onDismissRequest = { smartListSettingsOpen = false },
+            title = { Text("Smart lists") },
+            text = {
+                Column {
+                    smartListCards.forEach { card ->
+                        val visible = card.key in visibleSmartLists
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = visible,
+                                onCheckedChange = { checked ->
+                                    visibleSmartLists = if (checked) {
+                                        visibleSmartLists + card.key
+                                    } else {
+                                        visibleSmartLists - card.key
+                                    }
+                                    smartListPreferences.edit()
+                                        .putBoolean("show_${card.key}", checked)
+                                        .apply()
+                                },
+                            )
+                            Text(card.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { smartListSettingsOpen = false }) { Text("Done") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -625,7 +748,7 @@ private fun TaskListDetailScreen(
     val taskFlow = remember(realListId, smartView) { model.tasks(realListId, smartView) }
     val tasks by taskFlow.collectAsState(initial = emptyList())
     val title = when (smartView) {
-        "starred" -> "Starred"
+        "starred" -> "Star"
         "up_next" -> "Up Next"
         "today" -> "Today"
         "completed" -> "Completed"
@@ -767,7 +890,6 @@ private fun TaskListDetailScreen(
                                     val result = snackbar.showSnackbar(
                                         "Tasks deleted",
                                         "Undo",
-                                        withDismissAction = true,
                                         duration = SnackbarDuration.Long,
                                     )
                                     if (result == SnackbarResult.ActionPerformed) {
@@ -909,7 +1031,6 @@ private fun TaskListDetailScreen(
                                         val result = snackbar.showSnackbar(
                                             "Task deleted",
                                             "Undo",
-                                            withDismissAction = true,
                                             duration = SnackbarDuration.Long,
                                         )
                                         if (result == SnackbarResult.ActionPerformed) {
@@ -992,7 +1113,6 @@ private fun TaskListDetailScreen(
                                         val result = snackbar.showSnackbar(
                                             "Task deleted",
                                             "Undo",
-                                            withDismissAction = true,
                                             duration = SnackbarDuration.Long,
                                         )
                                         if (result == SnackbarResult.ActionPerformed) {
@@ -1158,8 +1278,8 @@ private fun TaskListDetailScreen(
                     listOf(
                         "none" to "None",
                         "due_date" to "Due date",
-                        "starred" to "Starred status",
-                        "up_next" to "Up Next status",
+                        "starred" to "Star",
+                        "up_next" to "Up Next",
                     ).forEach { (value, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(
@@ -1199,10 +1319,11 @@ private fun TaskListDetailScreen(
             lists = lists,
             model = model,
             onDismiss = { editing = null },
-            onSave = { editedTitle, notes, starred, dueDate, hasDueTime, completed ->
+            onSave = { editedTitle, notes, starred, upNext, dueDate, hasDueTime, completed ->
                 scope.launch {
                     model.dao.saveTaskDetails(task.id, editedTitle, notes, starred, dueDate, hasDueTime)
                     model.dao.setCompleted(task.id, completed)
+                    model.dao.setUpNext(task.id, upNext)
                     val scheduled = ReminderScheduler.rescheduleTask(context, model.dao, task.id)
                     if (hasDueTime && !scheduled) {
                         snackbar.showSnackbar("Due notification was not scheduled. Check its time and exact-alarm access.")
@@ -1210,10 +1331,11 @@ private fun TaskListDetailScreen(
                     editing = null
                 }
             },
-            onMove = { id, editedTitle, notes, starred, dueDate, hasDueTime, completed ->
+            onMove = { id, editedTitle, notes, starred, upNext, dueDate, hasDueTime, completed ->
                 scope.launch {
                     model.dao.saveAndMoveTask(task.id, id, editedTitle, notes, starred, dueDate, hasDueTime)
                     model.dao.setCompleted(task.id, completed)
+                    model.dao.setUpNext(task.id, upNext)
                     val scheduled = ReminderScheduler.rescheduleTask(context, model.dao, task.id)
                     if (hasDueTime && !scheduled) {
                         snackbar.showSnackbar("Due notification was not scheduled. Check its time and exact-alarm access.")
@@ -1261,8 +1383,8 @@ private fun groupTasks(
             Triple("no-date", "No due date", tasks.filter { it.dueDate == null }),
         )
         "starred" -> listOf(
-            Triple("starred", "Starred", tasks.filter { it.isStarred }),
-            Triple("not-starred", "Not starred", tasks.filterNot { it.isStarred }),
+            Triple("starred", "Star", tasks.filter { it.isStarred }),
+            Triple("not-starred", "Not Star", tasks.filterNot { it.isStarred }),
         )
         "up_next" -> listOf(
             Triple("up-next", "Up Next", tasks.filter { it.isUpNext }),
@@ -1480,13 +1602,23 @@ private fun TaskRow(
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "task drag surface",
     )
+    val uriHandler = LocalUriHandler.current
+    val titleColor = when {
+        selected -> MaterialTheme.colorScheme.onSecondaryContainer
+        task.isCompleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val linkColor = MaterialTheme.colorScheme.primary
+    val titleText = remember(task.title, linkColor) {
+        linkAnnotatedString(capitalizeSentences(task.title), linkColor)
+    }
     val swipeState = rememberSwipeToDismissBoxState(positionalThreshold = { distance -> distance * 0.8f })
     LaunchedEffect(swipeState.currentValue) {
         when (swipeState.currentValue) {
             SwipeToDismissBoxValue.EndToStart -> animateExit(onDelete)
             SwipeToDismissBoxValue.StartToEnd -> {
-                onUpNext()
                 swipeState.reset()
+                onUpNext()
             }
             else -> Unit
         }
@@ -1564,15 +1696,17 @@ private fun TaskRow(
                     Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         RoundCheckbox(checked = task.isCompleted, onCheckedChange = { completeTask() })
                         Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
-                            Text(
-                                capitalizeSentences(task.title),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = when {
-                                    selected -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    task.isCompleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f)
-                                    else -> MaterialTheme.colorScheme.onSurface
+                            ClickableText(
+                                text = titleText,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    color = titleColor,
+                                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                ),
+                                onClick = { offset ->
+                                    titleText.getStringAnnotations("URL", offset, offset)
+                                        .firstOrNull()
+                                        ?.let { uriHandler.openUri(it.item) }
                                 },
-                                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                             )
                             if (source != null || task.dueDate != null || task.isUpNext) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
@@ -1629,13 +1763,14 @@ private fun TaskDetailSheet(
     lists: List<TaskList>,
     model: TaskViewModel,
     onDismiss: () -> Unit,
-    onSave: (String, String?, Boolean, Long?, Boolean, Boolean) -> Unit,
-    onMove: (Long, String, String?, Boolean, Long?, Boolean, Boolean) -> Unit,
+    onSave: (String, String?, Boolean, Boolean, Long?, Boolean, Boolean) -> Unit,
+    onMove: (Long, String, String?, Boolean, Boolean, Long?, Boolean, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var title by remember(task.id) { mutableStateOf(capitalizeSentences(task.title)) }
     var notes by remember(task.id) { mutableStateOf(capitalizeSentences(task.notes.orEmpty())) }
     var starred by remember(task.id) { mutableStateOf(task.isStarred) }
+    var upNext by remember(task.id) { mutableStateOf(task.isUpNext) }
     var due by remember(task.id) { mutableStateOf(task.dueDate) }
     var dueHasTime by remember(task.id) { mutableStateOf(task.hasDueTime) }
     var dateDialog by remember { mutableStateOf(false) }
@@ -1663,9 +1798,9 @@ private fun TaskDetailSheet(
             pendingMoveListId = null
             val savedHasDueTime = dueHasTime && due != null
             if (moveToListId == null) {
-                onSave(editedTitle, editedNotes, starred, due, savedHasDueTime, completed)
+                onSave(editedTitle, editedNotes, starred, upNext, due, savedHasDueTime, completed)
             } else {
-                onMove(moveToListId, editedTitle, editedNotes, starred, due, savedHasDueTime, completed)
+                onMove(moveToListId, editedTitle, editedNotes, starred, upNext, due, savedHasDueTime, completed)
             }
         }
     }
@@ -1755,28 +1890,30 @@ private fun TaskDetailSheet(
                         tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (starred) "Starred" else "Star")
+                    Text("Star")
                 }
+                TextButton(onClick = { upNext = !upNext }) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        null,
+                        tint = if (upNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Up Next")
+                }
+            }
+            Row {
                 TextButton(onClick = { requestSave(!task.isCompleted) }) {
                     Icon(Icons.Rounded.Check, null)
                     Spacer(Modifier.width(6.dp))
                     Text(if (task.isCompleted) "Mark incomplete" else "Complete")
                 }
             }
-            if (due != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { timeDialog = true }) {
-                        Text(if (dueHasTime) timeLabel(due!!) else "Add time")
-                    }
-                    if (dueHasTime) {
-                        TextButton(onClick = {
-                            due = DueDateTime.dateOnlyMillis(due!!, hasTime = true)
-                            dueHasTime = false
-                        }) { Text("Remove time") }
-                    }
-                }
-            } else {
-                Text("Choose a due date to set its time.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (dueHasTime && due != null) {
+                TextButton(onClick = {
+                    due = DueDateTime.dateOnlyMillis(due!!, hasTime = true)
+                    dueHasTime = false
+                }) { Text("Remove time") }
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -1798,6 +1935,7 @@ private fun TaskDetailSheet(
                             existingTime?.get(Calendar.MINUTE) ?: 0,
                         )
                         dueHasTime = true
+                        timeDialog = true
                     } else {
                         due = null
                         dueHasTime = false
@@ -1921,6 +2059,7 @@ private fun TaskDetailSheet(
                         capitalizeSentences(title.trim()),
                         notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences),
                         starred,
+                        upNext,
                         due,
                         dueHasTime && due != null,
                         task.isCompleted,
@@ -2091,4 +2230,16 @@ private fun dateLabel(millis: Long): String = SimpleDateFormat("MMM d", Locale.g
 private fun dueDateLabel(millis: Long, hasTime: Boolean): String =
     if (hasTime) SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis)) else dateLabel(millis)
 
-private fun timeLabel(millis: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
+private fun linkAnnotatedString(text: String, linkColor: Color) = buildAnnotatedString {
+    append(text)
+    val matcher = Patterns.WEB_URL.matcher(text)
+    while (matcher.find()) {
+        val start = matcher.start()
+        val end = matcher.end()
+        val url = matcher.group().let {
+            if (it.startsWith("www.", ignoreCase = true)) "https://$it" else it
+        }
+        addStringAnnotation("URL", url, start, end)
+        addStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline), start, end)
+    }
+}
