@@ -33,8 +33,14 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isStarred = 1")
     fun observeStarredCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND dueDate < :tomorrow")
-    fun observeTodayCount(tomorrow: Long): Flow<Int>
+    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isUpNext = 1")
+    fun observeUpNextCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 1")
+    fun observeCompletedCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND ((hasDueTime = 1 AND dueDate < :tomorrowLocal) OR (hasDueTime = 0 AND dueDate < :tomorrowDateOnly))")
+    fun observeTodayCount(tomorrowLocal: Long, tomorrowDateOnly: Long): Flow<Int>
 
     @Query("SELECT * FROM task_items WHERE listId = :listId AND deletedAt IS NULL ORDER BY isCompleted ASC, sortOrder ASC, createdAt DESC")
     fun observeTasksForList(listId: Long): Flow<List<TaskItem>>
@@ -42,8 +48,14 @@ interface TaskDao {
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isStarred = 1 ORDER BY sortOrder ASC, createdAt DESC")
     fun observeStarredTasks(): Flow<List<TaskItem>>
 
-    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND dueDate < :tomorrow ORDER BY dueDate ASC, sortOrder ASC")
-    fun observeTodayTasks(tomorrow: Long): Flow<List<TaskItem>>
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isUpNext = 1 ORDER BY sortOrder ASC, createdAt DESC")
+    fun observeUpNextTasks(): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 1 ORDER BY sortOrder ASC, createdAt DESC")
+    fun observeCompletedTasks(): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND ((hasDueTime = 1 AND dueDate < :tomorrowLocal) OR (hasDueTime = 0 AND dueDate < :tomorrowDateOnly)) ORDER BY dueDate ASC, sortOrder ASC")
+    fun observeTodayTasks(tomorrowLocal: Long, tomorrowDateOnly: Long): Flow<List<TaskItem>>
 
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL ORDER BY isCompleted ASC, sortOrder ASC, createdAt DESC")
     fun observeAllTasks(): Flow<List<TaskItem>>
@@ -75,26 +87,26 @@ interface TaskDao {
         return insertTask(task.copy(sortOrder = 0))
     }
 
-    @Query("UPDATE task_items SET isCompleted = :completed WHERE id = :id")
+    @Query("UPDATE task_items SET isCompleted = :completed, isUpNext = CASE WHEN :completed THEN 0 ELSE isUpNext END WHERE id = :id")
     suspend fun setCompleted(id: Long, completed: Boolean)
+
+    @Query("UPDATE task_items SET isUpNext = :upNext, isCompleted = CASE WHEN :upNext THEN 0 ELSE isCompleted END WHERE id = :id")
+    suspend fun setUpNext(id: Long, upNext: Boolean)
 
     @Query("UPDATE task_items SET isStarred = :starred WHERE id = :id")
     suspend fun updateStarred(id: Long, starred: Boolean)
 
     @Query("UPDATE task_items SET deletedAt = :deletedAt WHERE id = :id")
-    suspend fun setDeletedAt(id: Long, deletedAt: Long?)
+    suspend fun setDeletedAt(id: Long, deletedAt: Long?): Int
 
     @Query("UPDATE task_items SET deletedAt = :deletedAt WHERE id IN (:ids)")
-    suspend fun setDeletedAt(ids: List<Long>, deletedAt: Long?)
+    suspend fun setDeletedAt(ids: List<Long>, deletedAt: Long?): Int
 
-    @Query("UPDATE task_items SET dueDate = :dueDate WHERE id IN (:ids)")
-    suspend fun setDueDate(ids: List<Long>, dueDate: Long?)
+    @Query("UPDATE task_items SET dueDate = :dueDate, hasDueTime = :hasDueTime WHERE id IN (:ids)")
+    suspend fun setDueDate(ids: List<Long>, dueDate: Long?, hasDueTime: Boolean)
 
-    @Query("UPDATE task_items SET reminderMinuteOfDay = :minuteOfDay WHERE id = :id")
-    suspend fun setReminderMinuteOfDay(id: Long, minuteOfDay: Int?)
-
-    @Query("SELECT * FROM task_items WHERE reminderMinuteOfDay IS NOT NULL AND dueDate IS NOT NULL AND isCompleted = 0 AND deletedAt IS NULL")
-    suspend fun getTasksWithReminders(): List<TaskItem>
+    @Query("SELECT * FROM task_items WHERE hasDueTime = 1 AND dueDate IS NOT NULL AND isCompleted = 0 AND deletedAt IS NULL")
+    suspend fun getTasksWithDueTimes(): List<TaskItem>
 
     @Query("SELECT * FROM task_items WHERE id = :id LIMIT 1")
     suspend fun getTask(id: Long): TaskItem?
@@ -137,19 +149,19 @@ interface TaskDao {
         notes: String?,
         starred: Boolean,
         dueDate: Long?,
-        reminderMinuteOfDay: Int?,
+        hasDueTime: Boolean,
     ) {
-        updateTaskDetailsFields(id, title, notes, dueDate, reminderMinuteOfDay)
+        updateTaskDetailsFields(id, title, notes, dueDate, hasDueTime)
         setStarred(id, starred)
         moveTask(id, listId, 0)
     }
 
-    @Query("UPDATE task_items SET title = :title, notes = :notes, dueDate = :dueDate, reminderMinuteOfDay = :reminderMinuteOfDay WHERE id = :id")
-    suspend fun updateTaskDetailsFields(id: Long, title: String, notes: String?, dueDate: Long?, reminderMinuteOfDay: Int?)
+    @Query("UPDATE task_items SET title = :title, notes = :notes, dueDate = :dueDate, hasDueTime = :hasDueTime WHERE id = :id")
+    suspend fun updateTaskDetailsFields(id: Long, title: String, notes: String?, dueDate: Long?, hasDueTime: Boolean)
 
     @Transaction
-    suspend fun saveTaskDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?, reminderMinuteOfDay: Int?) {
-        updateTaskDetailsFields(id, title, notes, dueDate, reminderMinuteOfDay)
+    suspend fun saveTaskDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?, hasDueTime: Boolean) {
+        updateTaskDetailsFields(id, title, notes, dueDate, hasDueTime)
         setStarred(id, starred)
     }
 

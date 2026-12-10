@@ -46,15 +46,12 @@ class TaskReminderReceiver : BroadcastReceiver() {
                     ReminderScheduler.cancel(context, taskId)
                     return@launch
                 }
-                if (task.isCompleted || task.deletedAt != null || task.dueDate == null || task.reminderMinuteOfDay == null) {
+                if (task.isCompleted || task.deletedAt != null || task.dueDate == null || !task.hasDueTime) {
                     ReminderScheduler.cancel(context, taskId)
                     return@launch
                 }
 
-                val triggerAt = ReminderScheduler.triggerAtMillis(task.dueDate, task.reminderMinuteOfDay)
-                if (triggerAt == null) {
-                    ReminderScheduler.cancel(context, taskId)
-                } else if (triggerAt > System.currentTimeMillis()) {
+                if (task.dueDate > System.currentTimeMillis()) {
                     ReminderScheduler.schedule(context, task)
                 } else {
                     ReminderScheduler.showNotification(context, task)

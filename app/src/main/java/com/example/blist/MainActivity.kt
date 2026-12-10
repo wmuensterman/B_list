@@ -16,7 +16,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
@@ -29,7 +28,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +80,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Park
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.Sailing
@@ -112,7 +112,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -139,6 +139,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -147,7 +148,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -175,6 +175,7 @@ import androidx.navigation.navArgument
 import com.example.blist.data.TaskItem
 import com.example.blist.data.TaskList
 import com.example.blist.data.TaskViewModel
+import com.example.blist.data.DueDateTime
 import com.example.blist.reminders.ReminderScheduler
 import com.example.blist.ui.BListTheme
 import kotlinx.coroutines.launch
@@ -302,7 +303,7 @@ private fun AllListsScreen(
     LaunchedEffect(model) {
         val failedReminders = ReminderScheduler.rescheduleAll(context, model.dao)
         if (failedReminders > 0) {
-            snackbar.showSnackbar("Some reminders could not be scheduled. Check their dates and exact-alarm access.")
+            snackbar.showSnackbar("Some due notifications could not be scheduled. Check their dates and exact-alarm access.")
         }
     }
     var creatingList by remember { mutableStateOf(false) }
@@ -315,7 +316,7 @@ private fun AllListsScreen(
             try {
                 val dbLists = model.dao.getLists()
                 val tasks = model.dao.getAllTasksIncludingCompleted()
-                val json = JSONObject().put("version", 1)
+                val json = JSONObject().put("version", 3)
                 json.put("lists", JSONArray().apply {
                     dbLists.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("iconName", it.iconName).put("sortOrder", it.sortOrder).put("isInbox", it.isInbox)) }
                 })
@@ -324,7 +325,7 @@ private fun AllListsScreen(
                         put(JSONObject().put("id", it.id).put("listId", it.listId).put("title", it.title).put("notes", it.notes)
                             .put("isCompleted", it.isCompleted).put("isStarred", it.isStarred).put("dueDate", it.dueDate)
                             .put("sortOrder", it.sortOrder).put("createdAt", it.createdAt).put("deletedAt", it.deletedAt)
-                            .put("reminderMinuteOfDay", it.reminderMinuteOfDay))
+                            .put("hasDueTime", it.hasDueTime).put("isUpNext", it.isUpNext))
                     }
                 })
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json.toString(2)) }
@@ -350,10 +351,20 @@ private fun AllListsScreen(
                 val restoredTasks = root.getJSONArray("tasks").let { array ->
                     (0 until array.length()).map { i ->
                         val obj = array.getJSONObject(i)
+                        val dueDate = obj.optLong("dueDate").takeIf { !obj.isNull("dueDate") }
+                        val legacyMinute = obj.optInt("reminderMinuteOfDay")
+                            .takeUnless { obj.isNull("reminderMinuteOfDay") }
+                            ?.takeIf { it in 0 until 24 * 60 }
+                        val hasDueTime = if (obj.has("hasDueTime")) obj.optBoolean("hasDueTime") else legacyMinute != null
+                        val restoredDueDate = if (legacyMinute != null && !obj.has("hasDueTime") && dueDate != null) {
+                            DueDateTime.combine(dueDate, legacyMinute / 60, legacyMinute % 60)
+                        } else {
+                            dueDate
+                        }
                         TaskItem(obj.getLong("id"), obj.getLong("listId"), capitalizeSentences(obj.getString("title")), obj.optString("notes").takeUnless { it == "null" }?.let(::capitalizeSentences),
-                            obj.getBoolean("isCompleted"), obj.optBoolean("isStarred"), obj.optLong("dueDate").takeIf { !obj.isNull("dueDate") },
+                            obj.getBoolean("isCompleted"), obj.optBoolean("isStarred"), restoredDueDate,
                             obj.getInt("sortOrder"), obj.getLong("createdAt"), obj.optLong("deletedAt").takeIf { !obj.isNull("deletedAt") },
-                            obj.optInt("reminderMinuteOfDay").takeUnless { obj.isNull("reminderMinuteOfDay") })
+                            hasDueTime, obj.optBoolean("isUpNext") && !obj.getBoolean("isCompleted"))
                     }
                 }
                 require(restoredLists.any { it.isInbox }) { "Backup must contain Inbox" }
@@ -364,7 +375,7 @@ private fun AllListsScreen(
                 val failedReminders = ReminderScheduler.rescheduleAll(context, model.dao)
                 snackbar.showSnackbar(
                     if (failedReminders == 0) "Backup restored"
-                    else "Backup restored, but some reminders could not be scheduled.",
+                    else "Backup restored, but some due notifications could not be scheduled.",
                 )
             } catch (error: Exception) {
                 snackbar.showSnackbar("Could not restore backup: ${error.message ?: "invalid file"}")
@@ -375,7 +386,9 @@ private fun AllListsScreen(
     val inbox = lists.firstOrNull { it.isInbox }
     val inboxCount by (inbox?.let { model.dao.observeActiveCount(it.id) } ?: model.dao.observeAllActiveCount()).collectAsState(initial = 0)
     val starredCount by model.dao.observeStarredCount().collectAsState(initial = 0)
-    val todayCount by model.dao.observeTodayCount(model.tomorrowStart()).collectAsState(initial = 0)
+    val upNextCount by model.dao.observeUpNextCount().collectAsState(initial = 0)
+    val todayCount by model.dao.observeTodayCount(model.tomorrowLocalStart(), model.tomorrowDateOnlyStart()).collectAsState(initial = 0)
+    val completedCount by model.dao.observeCompletedCount().collectAsState(initial = 0)
     val allCount by model.dao.observeAllActiveCount().collectAsState(initial = 0)
     var orderedLists by remember(lists) { mutableStateOf(lists.filterNot { it.isInbox }) }
     val visibleLists = orderedLists.filter { it.name.contains(query, ignoreCase = true) }
@@ -429,7 +442,11 @@ private fun AllListsScreen(
                         SmartCard("Starred", Icons.Rounded.Star, starredCount, Modifier.weight(1f)) { onOpenList(-1, "starred") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SmartCard("Up Next", Icons.Rounded.PlayArrow, upNextCount, Modifier.weight(1f)) { onOpenList(-1, "up_next") }
                         SmartCard("Today", Icons.Rounded.Today, todayCount, Modifier.weight(1f)) { onOpenList(-1, "today") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SmartCard("Completed", Icons.Rounded.CheckCircle, completedCount, Modifier.weight(1f)) { onOpenList(-1, "completed") }
                         SmartCard("All", Icons.AutoMirrored.Rounded.List, allCount, Modifier.weight(1f)) { onOpenList(-1, "all") }
                     }
                 }
@@ -570,41 +587,6 @@ private fun CountBadge(count: Int) {
     }
 }
 
-@Composable
-private fun SwipeDismissibleSnackbarHost(hostState: SnackbarHostState) {
-    SnackbarHost(hostState) { data ->
-        val offsetX = remember(data) { Animatable(0f) }
-        val scope = rememberCoroutineScope()
-        Snackbar(
-            snackbarData = data,
-            modifier = Modifier
-                .graphicsLayer { translationX = offsetX.value }
-                .pointerInput(data) {
-                    var dragDistance = 0f
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (abs(dragDistance) > size.width * 0.35f) {
-                                data.dismiss()
-                            } else {
-                                scope.launch { offsetX.animateTo(0f, tween(180)) }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch { offsetX.animateTo(0f, tween(180)) }
-                        },
-                        onHorizontalDrag = { change, dragAmount ->
-                            dragDistance += dragAmount
-                            scope.launch {
-                                offsetX.snapTo((offsetX.value + dragAmount).coerceIn(-size.width.toFloat(), size.width.toFloat()))
-                            }
-                            change.consume()
-                        },
-                    )
-                },
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun TaskListDetailScreen(
@@ -644,7 +626,9 @@ private fun TaskListDetailScreen(
     val tasks by taskFlow.collectAsState(initial = emptyList())
     val title = when (smartView) {
         "starred" -> "Starred"
+        "up_next" -> "Up Next"
         "today" -> "Today"
+        "completed" -> "Completed"
         "all" -> "All"
         else -> lists.firstOrNull { it.id == realListId }?.name ?: "Inbox"
     }
@@ -668,12 +652,12 @@ private fun TaskListDetailScreen(
     var editedListIcon by remember { mutableStateOf("folder") }
     val isSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = isSelection) { selectedIds = emptySet() }
-    val completed = tasks.filter { it.isCompleted }
-    val active = tasks.filterNot { it.isCompleted }
+    val completed = if (smartView == "completed") emptyList() else tasks.filter { it.isCompleted }
+    val active = if (smartView == "completed") tasks else tasks.filterNot { it.isCompleted }
     val todayStart = model.todayStart()
-    val tomorrowStart = model.tomorrowStart()
-    val activeSections = remember(active, taskGrouping, taskSorting, todayStart, tomorrowStart) {
-        groupTasks(active, taskGrouping, taskSorting, todayStart, tomorrowStart)
+    val tomorrowDateOnlyStart = model.tomorrowDateOnlyStart()
+    val activeSections = remember(active, taskGrouping, taskSorting, todayStart, tomorrowDateOnlyStart) {
+        groupTasks(active, taskGrouping, taskSorting, todayStart, tomorrowDateOnlyStart)
     }
     val sortedCompleted = remember(completed, taskSorting) {
         sortTaskItems(completed, taskSorting)
@@ -688,9 +672,28 @@ private fun TaskListDetailScreen(
                 snackbar.showSnackbar("Inbox is not ready yet")
                 return@launch
             }
-            val due = if (preDate || smartView == "today") entryDueDate ?: model.todayStart() else null
+            val due = if (preDate || smartView == "today") {
+                entryDueDate ?: DueDateTime.combine(model.todayStart(), 9, 0)
+            } else {
+                null
+            }
+            var unscheduledDueDate = false
             lines.asReversed().forEach {
-                model.dao.insertAtTop(TaskItem(listId = target, title = capitalizeSentences(it), isStarred = preStar || smartView == "starred", dueDate = due))
+                val task = TaskItem(
+                    listId = target,
+                    title = capitalizeSentences(it),
+                    isStarred = preStar || smartView == "starred",
+                    dueDate = due,
+                    hasDueTime = due != null,
+                    isUpNext = smartView == "up_next",
+                )
+                val id = model.dao.insertAtTop(task)
+                if (due != null && !ReminderScheduler.schedule(context, task.copy(id = id))) {
+                    unscheduledDueDate = true
+                }
+            }
+            if (unscheduledDueDate || (due != null && !NotificationManagerCompat.from(context).areNotificationsEnabled())) {
+                snackbar.showSnackbar("Due notification could not be scheduled. Check notification and exact-alarm access.")
             }
             listState.animateScrollToItem(0)
             input = ""
@@ -703,7 +706,7 @@ private fun TaskListDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SwipeDismissibleSnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
@@ -761,10 +764,16 @@ private fun TaskListDetailScreen(
                                     model.dao.setDeletedAt(ids, System.currentTimeMillis())
                                     ids.forEach { ReminderScheduler.cancel(context, it) }
                                     selectedIds = emptySet()
-                                    val result = snackbar.showSnackbar("Tasks deleted", "Undo")
+                                    val result = snackbar.showSnackbar(
+                                        "Tasks deleted",
+                                        "Undo",
+                                        withDismissAction = true,
+                                        duration = SnackbarDuration.Long,
+                                    )
                                     if (result == SnackbarResult.ActionPerformed) {
-                                        model.dao.setDeletedAt(ids, null)
+                                        val restored = model.dao.setDeletedAt(ids, null)
                                         ids.forEach { ReminderScheduler.rescheduleTask(context, model.dao, it) }
+                                        if (restored != ids.size) snackbar.showSnackbar("Some tasks could not be restored.")
                                     }
                                 }
                             },
@@ -820,7 +829,7 @@ private fun TaskListDetailScreen(
             )
         },
         floatingActionButton = {
-            if (!entryVisible && !isSelection && realListId != null) {
+            if (!entryVisible && !isSelection && realListId != null && smartView != "completed") {
                 FloatingActionButton(onClick = { entryVisible = true }) {
                     Icon(Icons.Rounded.Add, "Add task")
                 }
@@ -881,6 +890,12 @@ private fun TaskListDetailScreen(
                                     }
                                 },
                                 onStar = { scope.launch { model.dao.setStarred(task.id, !task.isStarred) } },
+                                onUpNext = {
+                                    scope.launch {
+                                        model.dao.setUpNext(task.id, !task.isUpNext)
+                                        ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                    }
+                                },
                                 onComplete = {
                                     scope.launch {
                                         model.dao.setCompleted(task.id, !task.isCompleted)
@@ -891,10 +906,16 @@ private fun TaskListDetailScreen(
                                     scope.launch {
                                         model.dao.setDeletedAt(task.id, System.currentTimeMillis())
                                         ReminderScheduler.cancel(context, task.id)
-                                        val result = snackbar.showSnackbar("Task deleted", "Undo")
+                                        val result = snackbar.showSnackbar(
+                                            "Task deleted",
+                                            "Undo",
+                                            withDismissAction = true,
+                                            duration = SnackbarDuration.Long,
+                                        )
                                         if (result == SnackbarResult.ActionPerformed) {
-                                            model.dao.setDeletedAt(task.id, null)
+                                            val restored = model.dao.setDeletedAt(task.id, null)
                                             ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                            if (restored == 0) snackbar.showSnackbar("Could not restore task.")
                                         }
                                     }
                                 },
@@ -952,6 +973,12 @@ private fun TaskListDetailScreen(
                                     }
                                 },
                                 onStar = { scope.launch { model.dao.setStarred(task.id, !task.isStarred) } },
+                                onUpNext = {
+                                    scope.launch {
+                                        model.dao.setUpNext(task.id, !task.isUpNext)
+                                        ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                    }
+                                },
                                 onComplete = {
                                     scope.launch {
                                         model.dao.setCompleted(task.id, !task.isCompleted)
@@ -962,10 +989,16 @@ private fun TaskListDetailScreen(
                                     scope.launch {
                                         model.dao.setDeletedAt(task.id, System.currentTimeMillis())
                                         ReminderScheduler.cancel(context, task.id)
-                                        val result = snackbar.showSnackbar("Task deleted", "Undo")
+                                        val result = snackbar.showSnackbar(
+                                            "Task deleted",
+                                            "Undo",
+                                            withDismissAction = true,
+                                            duration = SnackbarDuration.Long,
+                                        )
                                         if (result == SnackbarResult.ActionPerformed) {
-                                            model.dao.setDeletedAt(task.id, null)
+                                            val restored = model.dao.setDeletedAt(task.id, null)
                                             ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                            if (restored == 0) snackbar.showSnackbar("Could not restore task.")
                                         }
                                     }
                                 },
@@ -976,7 +1009,7 @@ private fun TaskListDetailScreen(
                     }
                 }
             }
-            if (entryVisible && !isSelection) {
+            if (entryVisible && !isSelection && smartView != "completed") {
                 EntryBar(
                     modifier = Modifier.align(Alignment.BottomCenter),
                     value = input,
@@ -1079,7 +1112,11 @@ private fun TaskListDetailScreen(
         DatePickerDialog(
             onDismissRequest = { dateDialog = false },
             confirmButton = {
-                TextButton(onClick = { entryDueDate = dateState.selectedDateMillis; preDate = true; dateDialog = false }) { Text("Set date") }
+                TextButton(onClick = {
+                    entryDueDate = dateState.selectedDateMillis?.let { DueDateTime.combine(it, 9, 0) }
+                    preDate = true
+                    dateDialog = false
+                }) { Text("Set date") }
             },
             dismissButton = { TextButton(onClick = { dateDialog = false }) { Text("Cancel") } },
         ) { DatePicker(state = dateState) }
@@ -1090,16 +1127,18 @@ private fun TaskListDetailScreen(
             onDismissRequest = { bulkDateDialog = false },
             confirmButton = {
                 TextButton(onClick = {
-                    val dueDate = dateState.selectedDateMillis
+                    val dueDate = dateState.selectedDateMillis?.let { DueDateTime.combine(it, 9, 0) }
                     if (dueDate != null) scope.launch {
                         val ids = selectedIds.toList()
-                        model.dao.setDueDate(ids, dueDate)
+                        model.dao.setDueDate(ids, dueDate, hasDueTime = true)
                         var remindersScheduled = true
                         ids.forEach {
                             if (!ReminderScheduler.rescheduleTask(context, model.dao, it)) remindersScheduled = false
                         }
                         if (!remindersScheduled) {
-                            snackbar.showSnackbar("Some reminders were not scheduled. Check their time and exact-alarm access.")
+                            snackbar.showSnackbar("Some due notifications could not be scheduled. Check exact-alarm access.")
+                        } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                            snackbar.showSnackbar("Due times were saved, but notifications are disabled.")
                         }
                         selectedIds = emptySet()
                     }
@@ -1155,22 +1194,24 @@ private fun TaskListDetailScreen(
             lists = lists,
             model = model,
             onDismiss = { editing = null },
-            onSave = { editedTitle, notes, starred, dueDate, reminderMinute ->
+            onSave = { editedTitle, notes, starred, dueDate, hasDueTime, completed ->
                 scope.launch {
-                    model.dao.saveTaskDetails(task.id, editedTitle, notes, starred, dueDate, reminderMinute)
+                    model.dao.saveTaskDetails(task.id, editedTitle, notes, starred, dueDate, hasDueTime)
+                    model.dao.setCompleted(task.id, completed)
                     val scheduled = ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                    if (reminderMinute != null && !scheduled) {
-                        snackbar.showSnackbar("Reminder was not scheduled. Check its time and exact-alarm access.")
+                    if (hasDueTime && !scheduled) {
+                        snackbar.showSnackbar("Due notification was not scheduled. Check its time and exact-alarm access.")
                     }
                     editing = null
                 }
             },
-            onMove = { id, editedTitle, notes, starred, dueDate, reminderMinute ->
+            onMove = { id, editedTitle, notes, starred, dueDate, hasDueTime, completed ->
                 scope.launch {
-                    model.dao.saveAndMoveTask(task.id, id, editedTitle, notes, starred, dueDate, reminderMinute)
+                    model.dao.saveAndMoveTask(task.id, id, editedTitle, notes, starred, dueDate, hasDueTime)
+                    model.dao.setCompleted(task.id, completed)
                     val scheduled = ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                    if (reminderMinute != null && !scheduled) {
-                        snackbar.showSnackbar("Reminder was not scheduled. Check its time and exact-alarm access.")
+                    if (hasDueTime && !scheduled) {
+                        snackbar.showSnackbar("Due notification was not scheduled. Check its time and exact-alarm access.")
                     }
                     editing = null
                 }
@@ -1199,13 +1240,19 @@ private fun groupTasks(
     grouping: String,
     sorting: String,
     todayStart: Long,
-    tomorrowStart: Long,
+    tomorrowDateOnlyStart: Long,
 ): List<TaskSection> {
     val groups = when (grouping) {
         "due_date" -> listOf(
-            Triple("overdue", "Overdue", tasks.filter { it.dueDate != null && it.dueDate < todayStart }),
-            Triple("today", "Today", tasks.filter { it.dueDate != null && it.dueDate >= todayStart && it.dueDate < tomorrowStart }),
-            Triple("upcoming", "Upcoming", tasks.filter { it.dueDate != null && it.dueDate >= tomorrowStart }),
+            Triple("overdue", "Overdue", tasks.filter { it.dueDate != null && DueDateTime.dateOnlyMillis(it.dueDate, it.hasDueTime) < todayStart }),
+            Triple("today", "Today", tasks.filter {
+                it.dueDate != null &&
+                    DueDateTime.dateOnlyMillis(it.dueDate, it.hasDueTime) >= todayStart &&
+                    DueDateTime.dateOnlyMillis(it.dueDate, it.hasDueTime) < tomorrowDateOnlyStart
+            }),
+            Triple("upcoming", "Upcoming", tasks.filter {
+                it.dueDate != null && DueDateTime.dateOnlyMillis(it.dueDate, it.hasDueTime) >= tomorrowDateOnlyStart
+            }),
             Triple("no-date", "No due date", tasks.filter { it.dueDate == null }),
         )
         "starred" -> listOf(
@@ -1388,12 +1435,15 @@ private fun TaskRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onStar: () -> Unit,
+    onUpNext: () -> Unit,
     onComplete: () -> Unit,
     onDelete: () -> Unit,
     onReorder: (Int) -> Unit,
     reorderable: Boolean = true,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    val currentOnReorder by rememberUpdatedState(onReorder)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
     var dragging by remember(task.id) { mutableStateOf(false) }
     var exitAction by remember(task.id) { mutableStateOf<(() -> Unit)?>(null) }
     val visibilityState = remember(task.id) { MutableTransitionState(true) }
@@ -1426,12 +1476,8 @@ private fun TaskRow(
         when (swipeState.currentValue) {
             SwipeToDismissBoxValue.EndToStart -> animateExit(onDelete)
             SwipeToDismissBoxValue.StartToEnd -> {
-                if (task.isCompleted) {
-                    onComplete()
-                    swipeState.reset()
-                } else {
-                    animateExit(onComplete)
-                }
+                onUpNext()
+                swipeState.reset()
             }
             else -> Unit
         }
@@ -1457,7 +1503,7 @@ private fun TaskRow(
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Box(Modifier.padding(horizontal = 18.dp), contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart) {
-                        Icon(if (isDelete) Icons.Rounded.Delete else Icons.Rounded.Check, null, tint = if (isDelete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer)
+                        Icon(if (isDelete) Icons.Rounded.Delete else Icons.Rounded.PlayArrow, null, tint = if (isDelete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
             },
@@ -1466,49 +1512,41 @@ private fun TaskRow(
                     modifier = Modifier.fillMaxWidth()
                         .combinedClickable(onClick = onClick)
                         .pointerInput(task.id, reorderable) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                if (down.isConsumed) return@awaitEachGesture
-                                val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                                longPress.consume()
-
-                                var moved = false
-                                var draggingStarted = false
-                                var totalMovement = 0f
-                                var verticalMovement = 0f
-                                val dragThreshold = 48.dp.toPx()
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        change.consume()
-                                        break
-                                    }
-                                    val delta = change.positionChange()
-                                    totalMovement += hypot(delta.x, delta.y)
-                                    verticalMovement += delta.y
-                                    if (totalMovement > viewConfiguration.touchSlop) moved = true
-                                    if (reorderable && abs(verticalMovement) > viewConfiguration.touchSlop) {
-                                        draggingStarted = true
-                                        dragging = true
-                                    }
-                                    if (draggingStarted) {
-                                        while (verticalMovement >= dragThreshold) {
-                                            onReorder(1)
-                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                            verticalMovement -= dragThreshold
-                                        }
-                                        while (verticalMovement <= -dragThreshold) {
-                                            onReorder(-1)
-                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                            verticalMovement += dragThreshold
-                                        }
-                                    }
-                                    change.consume()
-                                }
+                        var moved = false
+                        var totalMovement = 0f
+                        var verticalMovement = 0f
+                        val dragThreshold = 48.dp.toPx()
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                moved = false
+                                totalMovement = 0f
+                                verticalMovement = 0f
+                                dragging = true
+                            },
+                            onDragEnd = {
                                 dragging = false
-                                if (!moved) onLongClick()
-                            }
+                                if (!moved) currentOnLongClick()
+                            },
+                            onDragCancel = { dragging = false },
+                            onDrag = { change, dragAmount ->
+                                totalMovement += hypot(dragAmount.x, dragAmount.y)
+                                verticalMovement += dragAmount.y
+                                if (totalMovement > viewConfiguration.touchSlop) moved = true
+                                if (reorderable && abs(verticalMovement) > viewConfiguration.touchSlop) {
+                                    while (verticalMovement >= dragThreshold) {
+                                        currentOnReorder(1)
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        verticalMovement -= dragThreshold
+                                    }
+                                    while (verticalMovement <= -dragThreshold) {
+                                        currentOnReorder(-1)
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        verticalMovement += dragThreshold
+                                    }
+                                }
+                                change.consume()
+                            },
+                        )
                         },
                     shape = RoundedCornerShape(12.dp),
                         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else containerColor,
@@ -1527,8 +1565,15 @@ private fun TaskRow(
                                 },
                                 textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                             )
-                            if (source != null || task.dueDate != null) {
+                            if (source != null || task.dueDate != null || task.isUpNext) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
+                                    if (task.isUpNext) {
+                                        Text(
+                                            "Up Next",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                     source?.let {
                                         Text(
                                             it,
@@ -1538,7 +1583,7 @@ private fun TaskRow(
                                     }
                                     task.dueDate?.let {
                                         Text(
-                                            dateLabel(it),
+                                            dueDateLabel(it, task.hasDueTime),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.tertiary,
                                         )
@@ -1575,15 +1620,15 @@ private fun TaskDetailSheet(
     lists: List<TaskList>,
     model: TaskViewModel,
     onDismiss: () -> Unit,
-    onSave: (String, String?, Boolean, Long?, Int?) -> Unit,
-    onMove: (Long, String, String?, Boolean, Long?, Int?) -> Unit,
+    onSave: (String, String?, Boolean, Long?, Boolean, Boolean) -> Unit,
+    onMove: (Long, String, String?, Boolean, Long?, Boolean, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var title by remember(task.id) { mutableStateOf(capitalizeSentences(task.title)) }
     var notes by remember(task.id) { mutableStateOf(capitalizeSentences(task.notes.orEmpty())) }
     var starred by remember(task.id) { mutableStateOf(task.isStarred) }
     var due by remember(task.id) { mutableStateOf(task.dueDate) }
-    var reminderMinute by remember(task.id) { mutableStateOf(task.reminderMinuteOfDay) }
+    var dueHasTime by remember(task.id) { mutableStateOf(task.hasDueTime) }
     var dateDialog by remember { mutableStateOf(false) }
     var timeDialog by remember { mutableStateOf(false) }
     var listDialog by remember { mutableStateOf(false) }
@@ -1592,14 +1637,12 @@ private fun TaskDetailSheet(
     var notificationSettingsMessage by remember { mutableStateOf(false) }
     var reminderInPastMessage by remember { mutableStateOf(false) }
     var pendingMoveListId by remember { mutableStateOf<Long?>(null) }
+    var pendingCompleted by remember(task.id) { mutableStateOf(task.isCompleted) }
 
-    val persistDetails: () -> Unit = {
-        val triggerAt = if (reminderMinute != null && due != null) {
-            ReminderScheduler.triggerAtMillis(due!!, reminderMinute!!)
-        } else {
-            null
-        }
-        if (triggerAt != null && triggerAt <= System.currentTimeMillis()) {
+    val persistDetails: (Boolean) -> Unit = { completed ->
+        val dueAt = due
+        val dueTimeChanged = dueHasTime && (!task.hasDueTime || due != task.dueDate)
+        if (!completed && dueTimeChanged && dueAt != null && dueAt <= System.currentTimeMillis()) {
             pendingMoveListId = null
             reminderInPastMessage = true
         } else if (title.isBlank()) {
@@ -1609,11 +1652,11 @@ private fun TaskDetailSheet(
             val editedNotes = notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences)
             val moveToListId = pendingMoveListId
             pendingMoveListId = null
-            val savedReminderMinute = reminderMinute.takeIf { due != null }
+            val savedHasDueTime = dueHasTime && due != null
             if (moveToListId == null) {
-                onSave(editedTitle, editedNotes, starred, due, savedReminderMinute)
+                onSave(editedTitle, editedNotes, starred, due, savedHasDueTime, completed)
             } else {
-                onMove(moveToListId, editedTitle, editedNotes, starred, due, savedReminderMinute)
+                onMove(moveToListId, editedTitle, editedNotes, starred, due, savedHasDueTime, completed)
             }
         }
     }
@@ -1621,15 +1664,16 @@ private fun TaskDetailSheet(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         if (ReminderScheduler.canScheduleExactAlarms(context)) {
-            persistDetails()
+            persistDetails(pendingCompleted)
         } else {
             exactAlarmDeniedMessage = true
         }
     }
-    val checkExactAlarmPermission: () -> Unit = {
+    val checkExactAlarmPermission: (Boolean) -> Unit = { completed ->
         if (ReminderScheduler.canScheduleExactAlarms(context)) {
-            persistDetails()
+            persistDetails(completed)
         } else {
+            pendingCompleted = completed
             exactAlarmExplanation = true
         }
     }
@@ -1637,17 +1681,28 @@ private fun TaskDetailSheet(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            checkExactAlarmPermission()
+            checkExactAlarmPermission(pendingCompleted)
         } else {
             pendingMoveListId = null
             notificationSettingsMessage = true
         }
     }
-    val requestSave: () -> Unit = {
-        val reminderNeedsPermission = reminderMinute != null &&
-            (reminderMinute != task.reminderMinuteOfDay || due != task.dueDate)
-        if (!reminderNeedsPermission) {
-            persistDetails()
+    val dueTimeNeedsPermission = {
+        dueHasTime && (
+            !task.hasDueTime ||
+                due != task.dueDate ||
+                !ReminderScheduler.canScheduleExactAlarms(context) ||
+                !NotificationManagerCompat.from(context).areNotificationsEnabled() ||
+                (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    )
+            )
+    }
+    val requestSave: (Boolean) -> Unit = { completed ->
+        pendingCompleted = completed
+        if (completed || !dueTimeNeedsPermission()) {
+            persistDetails(completed)
         } else if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -1656,7 +1711,7 @@ private fun TaskDetailSheet(
         } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             notificationSettingsMessage = true
         } else {
-            checkExactAlarmPermission()
+            checkExactAlarmPermission(completed)
         }
     }
 
@@ -1671,67 +1726,104 @@ private fun TaskDetailSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Task details", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = { starred = !starred }) { Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                IconButton(onClick = requestSave) { Icon(Icons.Rounded.Check, "Save") }
+                TextButton(onClick = { requestSave(task.isCompleted) }) { Text("Save") }
             }
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { dateDialog = true }) { Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(6.dp)); Text(due?.let(::dateLabel) ?: "Add due date") }
-                TextButton(onClick = { listDialog = true }) { Icon(Icons.Rounded.Folder, null); Spacer(Modifier.width(6.dp)); Text("Move") }
+                TextButton(onClick = { dateDialog = true }) {
+                    Icon(Icons.Rounded.CalendarMonth, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(due?.let { dueDateLabel(it, dueHasTime) } ?: "Add due date")
+                }
+                TextButton(onClick = { listDialog = true }) { Icon(painterResource(R.drawable.move_item), null); Spacer(Modifier.width(6.dp)); Text("Move") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { starred = !starred }) {
+                    Icon(
+                        if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        null,
+                        tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (starred) "Starred" else "Star")
+                }
+                TextButton(onClick = { requestSave(!task.isCompleted) }) {
+                    Icon(Icons.Rounded.Check, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (task.isCompleted) "Mark incomplete" else "Complete")
+                }
             }
             if (due != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { timeDialog = true }) {
-                        Text(
-                            reminderMinute?.let { minute -> String.format(Locale.getDefault(), "%02d:%02d", minute / 60, minute % 60) }
-                                ?: "Add reminder",
-                        )
+                        Text(if (dueHasTime) timeLabel(due!!) else "Add time")
                     }
-                    if (reminderMinute != null) {
-                        TextButton(onClick = { reminderMinute = null }) { Text("Remove reminder") }
+                    if (dueHasTime) {
+                        TextButton(onClick = {
+                            due = DueDateTime.dateOnlyMillis(due!!, hasTime = true)
+                            dueHasTime = false
+                        }) { Text("Remove time") }
                     }
                 }
             } else {
-                Text(
-                    "Add a due date before setting a reminder.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text("Choose a due date to set its time.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(8.dp))
         }
     }
     if (dateDialog) {
-        val picker = rememberDatePickerState(initialSelectedDateMillis = due ?: model.todayStart())
+        val picker = rememberDatePickerState(
+            initialSelectedDateMillis = due?.let { DueDateTime.datePickerMillis(it, dueHasTime) } ?: model.todayStart(),
+        )
         DatePickerDialog(
             onDismissRequest = { dateDialog = false },
-            confirmButton = { TextButton(onClick = { due = picker.selectedDateMillis; dateDialog = false }) { Text("Save") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    val selectedDate = picker.selectedDateMillis
+                    if (selectedDate != null) {
+                        val existingTime = if (dueHasTime && due != null) Calendar.getInstance().apply { timeInMillis = due!! } else null
+                        due = DueDateTime.combine(
+                            selectedDate,
+                            existingTime?.get(Calendar.HOUR_OF_DAY) ?: 9,
+                            existingTime?.get(Calendar.MINUTE) ?: 0,
+                        )
+                        dueHasTime = true
+                    } else {
+                        due = null
+                        dueHasTime = false
+                    }
+                    dateDialog = false
+                }) { Text("Save") }
+            },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { due = null; reminderMinute = null; dateDialog = false }) { Text("Clear") }
+                    TextButton(onClick = { due = null; dueHasTime = false; dateDialog = false }) { Text("Clear") }
                     TextButton(onClick = { dateDialog = false }) { Text("Cancel") }
                 }
             },
         ) { DatePicker(state = picker) }
     }
     if (timeDialog) {
-        val now = remember { Calendar.getInstance() }
-        val initialMinute = reminderMinute ?: (now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE))
+        val initialTime = due?.takeIf { dueHasTime }?.let {
+            Calendar.getInstance().apply { timeInMillis = it }
+        }
         val timePicker = rememberTimePickerState(
-            initialHour = initialMinute / 60,
-            initialMinute = initialMinute % 60,
+            initialHour = initialTime?.get(Calendar.HOUR_OF_DAY) ?: 9,
+            initialMinute = initialTime?.get(Calendar.MINUTE) ?: 0,
             is24Hour = true,
         )
         AlertDialog(
             onDismissRequest = { timeDialog = false },
-            title = { Text("Reminder time") },
+            title = { Text("Due time") },
             text = { TimePicker(state = timePicker) },
             confirmButton = {
                 TextButton(onClick = {
-                    reminderMinute = timePicker.hour * 60 + timePicker.minute
+                    val date = due?.let { DueDateTime.datePickerMillis(it, dueHasTime) } ?: model.todayStart()
+                    due = DueDateTime.combine(date, timePicker.hour, timePicker.minute)
+                    dueHasTime = true
                     timeDialog = false
-                }) { Text("Set reminder") }
+                }) { Text("Set time") }
             },
             dismissButton = { TextButton(onClick = { timeDialog = false }) { Text("Cancel") } },
         )
@@ -1743,7 +1835,7 @@ private fun TaskDetailSheet(
                 pendingMoveListId = null
             },
             title = { Text("Allow exact alarms") },
-            text = { Text("B List needs exact-alarm access to deliver this reminder at the selected time.") },
+            text = { Text("B List needs exact-alarm access to notify you when this task is due.") },
             confirmButton = {
                 TextButton(onClick = {
                     exactAlarmExplanation = false
@@ -1768,7 +1860,7 @@ private fun TaskDetailSheet(
                 pendingMoveListId = null
             },
             title = { Text("Exact alarms not allowed") },
-            text = { Text("The reminder was not saved because exact-alarm access is required.") },
+            text = { Text("The due time was not saved because exact-alarm access is required.") },
             confirmButton = {
                 TextButton(onClick = {
                     exactAlarmDeniedMessage = false
@@ -1789,8 +1881,8 @@ private fun TaskDetailSheet(
     if (reminderInPastMessage) {
         AlertDialog(
             onDismissRequest = { reminderInPastMessage = false },
-            title = { Text("Choose a future reminder time") },
-            text = { Text("The selected reminder time has already passed. Choose a future date or time.") },
+            title = { Text("Choose a future due time") },
+            text = { Text("The selected due time has already passed. Choose a future date or time.") },
             confirmButton = { TextButton(onClick = { reminderInPastMessage = false }) { Text("OK") } },
         )
     }
@@ -1798,7 +1890,7 @@ private fun TaskDetailSheet(
         AlertDialog(
             onDismissRequest = { notificationSettingsMessage = false },
             title = { Text("Enable notifications") },
-            text = { Text("Allow notifications for B List before saving a reminder.") },
+            text = { Text("Allow notifications for B List before saving a due time.") },
             confirmButton = {
                 TextButton(onClick = {
                     notificationSettingsMessage = false
@@ -1814,16 +1906,15 @@ private fun TaskDetailSheet(
     if (listDialog) {
         MoveTasksSheet(lists, onDismiss = { listDialog = false }) { target ->
             if (title.isNotBlank()) {
-                val reminderNeedsPermission = reminderMinute != null &&
-                    (reminderMinute != task.reminderMinuteOfDay || due != task.dueDate)
-                if (!reminderNeedsPermission) {
+                if (task.isCompleted || !dueTimeNeedsPermission()) {
                     onMove(
                         target,
                         capitalizeSentences(title.trim()),
                         notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences),
                         starred,
                         due,
-                        reminderMinute.takeIf { due != null },
+                        dueHasTime && due != null,
+                        task.isCompleted,
                     )
                 } else {
                     pendingMoveListId = target
@@ -1836,7 +1927,7 @@ private fun TaskDetailSheet(
                         pendingMoveListId = null
                         notificationSettingsMessage = true
                     } else {
-                        checkExactAlarmPermission()
+                        checkExactAlarmPermission(task.isCompleted)
                     }
                 }
                 listDialog = false
@@ -1987,3 +2078,8 @@ private fun capitalizeSentences(text: String): String {
 private fun dateLabel(millis: Long): String = SimpleDateFormat("MMM d", Locale.getDefault()).apply {
     timeZone = java.util.TimeZone.getTimeZone("UTC")
 }.format(Date(millis))
+
+private fun dueDateLabel(millis: Long, hasTime: Boolean): String =
+    if (hasTime) SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis)) else dateLabel(millis)
+
+private fun timeLabel(millis: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))

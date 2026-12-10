@@ -14,9 +14,6 @@ import com.example.blist.MainActivity
 import com.example.blist.R
 import com.example.blist.data.TaskDao
 import com.example.blist.data.TaskItem
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 object ReminderScheduler {
     const val ACTION_FIRE_REMINDER = "com.example.blist.action.FIRE_REMINDER"
@@ -28,25 +25,14 @@ object ReminderScheduler {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
-    fun triggerAtMillis(dueDate: Long, minuteOfDay: Int): Long? {
-        if (minuteOfDay !in 0 until 24 * 60) return null
-        val date = Instant.ofEpochMilli(dueDate).atZone(ZoneOffset.UTC).toLocalDate()
-        return date.atTime(minuteOfDay / 60, minuteOfDay % 60)
-            .atZone(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
-    }
-
     fun schedule(context: Context, task: TaskItem): Boolean {
         val dueDate = task.dueDate
-        val minuteOfDay = task.reminderMinuteOfDay
-        if (task.isCompleted || task.deletedAt != null || dueDate == null || minuteOfDay == null) {
+        if (task.isCompleted || task.deletedAt != null || dueDate == null || !task.hasDueTime) {
             cancel(context, task.id)
             return true
         }
 
-        val triggerAt = triggerAtMillis(dueDate, minuteOfDay)
-        if (triggerAt == null || triggerAt <= System.currentTimeMillis()) {
+        if (dueDate <= System.currentTimeMillis()) {
             cancel(context, task.id)
             return false
         }
@@ -56,7 +42,7 @@ object ReminderScheduler {
         try {
             alarmManager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                triggerAt,
+                dueDate,
                 reminderPendingIntent(context, task.id, ACTION_FIRE_REMINDER),
             )
         } catch (_: SecurityException) {
@@ -84,7 +70,7 @@ object ReminderScheduler {
 
     suspend fun rescheduleAll(context: Context, dao: TaskDao): Int {
         var failures = 0
-        dao.getTasksWithReminders().forEach {
+        dao.getTasksWithDueTimes().forEach {
             if (!schedule(context, it)) failures++
         }
         return failures
@@ -115,7 +101,7 @@ object ReminderScheduler {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_reminder_notification)
             .setContentTitle(task.title)
-            .setContentText("Task reminder")
+            .setContentText("Task due")
             .setContentIntent(contentIntent)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -130,10 +116,10 @@ object ReminderScheduler {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Task reminders",
+                "Task due notifications",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Reminders for tasks"
+                description = "Notifications for tasks when their due time arrives"
             }
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }

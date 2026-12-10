@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 class TaskViewModel(application: Application) : AndroidViewModel(application) {
@@ -15,14 +16,18 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun tasks(listId: Long?, smartView: String) = when (smartView) {
         "starred" -> dao.observeStarredTasks()
-        "today" -> dao.observeTodayTasks(tomorrowStart())
+        "up_next" -> dao.observeUpNextTasks()
+        "today" -> dao.observeTodayTasks(tomorrowLocalStart(), tomorrowDateOnlyStart())
+        "completed" -> dao.observeCompletedTasks()
         "all" -> dao.observeAllTasks()
         else -> listId?.let(dao::observeTasksForList) ?: dao.observeAllTasks()
     }
 
     fun countFlow(listId: Long?, smartView: String) = when (smartView) {
         "starred" -> dao.observeStarredCount()
-        "today" -> dao.observeTodayCount(tomorrowStart())
+        "up_next" -> dao.observeUpNextCount()
+        "today" -> dao.observeTodayCount(tomorrowLocalStart(), tomorrowDateOnlyStart())
+        "completed" -> dao.observeCompletedCount()
         "all" -> dao.observeAllActiveCount()
         else -> listId?.let(dao::observeActiveCount) ?: dao.observeAllActiveCount()
     }
@@ -32,7 +37,13 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         .toInstant()
         .toEpochMilli()
 
-    fun tomorrowStart(): Long = LocalDate.now()
+    fun tomorrowLocalStart(): Long = LocalDate.now()
+        .plusDays(1)
+        .atStartOfDay(ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+
+    fun tomorrowDateOnlyStart(): Long = LocalDate.now()
         .plusDays(1)
         .atStartOfDay(ZoneOffset.UTC)
         .toInstant()

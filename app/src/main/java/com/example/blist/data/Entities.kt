@@ -1,5 +1,6 @@
 package com.example.blist.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -24,7 +25,7 @@ data class TaskList(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("listId"), Index("deletedAt"), Index("dueDate"), Index("reminderMinuteOfDay")],
+    indices = [Index("listId"), Index("deletedAt"), Index("dueDate")],
 )
 data class TaskItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -37,5 +38,6 @@ data class TaskItem(
     val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
-    val reminderMinuteOfDay: Int? = null,
+    val hasDueTime: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val isUpNext: Boolean = false,
 )
