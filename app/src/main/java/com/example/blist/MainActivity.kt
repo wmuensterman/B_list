@@ -53,7 +53,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -116,6 +115,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -166,6 +166,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
@@ -725,6 +726,7 @@ private fun TaskListDetailScreen(
     val hapticFeedback = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
+    var undoAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val inbox = lists.firstOrNull { it.isInbox }
     val realListId = listId ?: inbox?.id
     val taskViewPreferences = remember(context) {
@@ -761,7 +763,11 @@ private fun TaskListDetailScreen(
     var preDate by rememberSaveable { mutableStateOf(smartView == "today") }
     var entryDueDate by rememberSaveable { mutableStateOf<Long?>(null) }
     var dateDialog by remember { mutableStateOf(false) }
+    var entryTimeDialog by remember { mutableStateOf(false) }
+    var pendingEntryDate by remember { mutableStateOf<Long?>(null) }
     var bulkDateDialog by remember { mutableStateOf(false) }
+    var bulkTimeDialog by remember { mutableStateOf(false) }
+    var pendingBulkDate by remember { mutableStateOf<Long?>(null) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var editing by remember { mutableStateOf<TaskItem?>(null) }
     var moveTaskIds by remember { mutableStateOf<List<Long>?>(null) }
@@ -829,7 +835,25 @@ private fun TaskListDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                val actionLabel = data.visuals.actionLabel
+                Snackbar(
+                    action = if (actionLabel != null) {
+                        {
+                            TextButton(onClick = {
+                                data.performAction()
+                                undoAction?.invoke()
+                                undoAction = null
+                            }) { Text(actionLabel) }
+                        }
+                    } else {
+                        null
+                    },
+                    content = { Text(data.visuals.message) },
+                )
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -887,16 +911,19 @@ private fun TaskListDetailScreen(
                                     model.dao.setDeletedAt(ids, System.currentTimeMillis())
                                     ids.forEach { ReminderScheduler.cancel(context, it) }
                                     selectedIds = emptySet()
+                                    undoAction = {
+                                        scope.launch {
+                                            val restored = model.dao.setDeletedAt(ids, null)
+                                            ids.forEach { ReminderScheduler.rescheduleTask(context, model.dao, it) }
+                                            if (restored != ids.size) snackbar.showSnackbar("Some tasks could not be restored.")
+                                        }
+                                    }
                                     val result = snackbar.showSnackbar(
                                         "Tasks deleted",
                                         "Undo",
                                         duration = SnackbarDuration.Long,
                                     )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        val restored = model.dao.setDeletedAt(ids, null)
-                                        ids.forEach { ReminderScheduler.rescheduleTask(context, model.dao, it) }
-                                        if (restored != ids.size) snackbar.showSnackbar("Some tasks could not be restored.")
-                                    }
+                                    if (result != SnackbarResult.ActionPerformed) undoAction = null
                                 }
                             },
                             tooltip = "Delete selected tasks",
@@ -1028,16 +1055,19 @@ private fun TaskListDetailScreen(
                                     scope.launch {
                                         model.dao.setDeletedAt(task.id, System.currentTimeMillis())
                                         ReminderScheduler.cancel(context, task.id)
+                                        undoAction = {
+                                            scope.launch {
+                                                val restored = model.dao.setDeletedAt(task.id, null)
+                                                ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                                if (restored == 0) snackbar.showSnackbar("Could not restore task.")
+                                            }
+                                        }
                                         val result = snackbar.showSnackbar(
                                             "Task deleted",
                                             "Undo",
                                             duration = SnackbarDuration.Long,
                                         )
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            val restored = model.dao.setDeletedAt(task.id, null)
-                                            ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                                            if (restored == 0) snackbar.showSnackbar("Could not restore task.")
-                                        }
+                                        if (result != SnackbarResult.ActionPerformed) undoAction = null
                                     }
                                 },
                                 onReorder = { direction ->
@@ -1110,16 +1140,19 @@ private fun TaskListDetailScreen(
                                     scope.launch {
                                         model.dao.setDeletedAt(task.id, System.currentTimeMillis())
                                         ReminderScheduler.cancel(context, task.id)
+                                        undoAction = {
+                                            scope.launch {
+                                                val restored = model.dao.setDeletedAt(task.id, null)
+                                                ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                                if (restored == 0) snackbar.showSnackbar("Could not restore task.")
+                                            }
+                                        }
                                         val result = snackbar.showSnackbar(
                                             "Task deleted",
                                             "Undo",
                                             duration = SnackbarDuration.Long,
                                         )
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            val restored = model.dao.setDeletedAt(task.id, null)
-                                            ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                                            if (restored == 0) snackbar.showSnackbar("Could not restore task.")
-                                        }
+                                        if (result != SnackbarResult.ActionPerformed) undoAction = null
                                     }
                                 },
                                 onReorder = {},
@@ -1233,9 +1266,9 @@ private fun TaskListDetailScreen(
             onDismissRequest = { dateDialog = false },
             confirmButton = {
                 TextButton(onClick = {
-                    entryDueDate = dateState.selectedDateMillis?.let { DueDateTime.combine(it, 9, 0) }
-                    preDate = true
+                    pendingEntryDate = dateState.selectedDateMillis
                     dateDialog = false
+                    if (pendingEntryDate != null) entryTimeDialog = true
                 }) { Text("Set date") }
             },
             dismissButton = { TextButton(onClick = { dateDialog = false }) { Text("Cancel") } },
@@ -1247,7 +1280,43 @@ private fun TaskListDetailScreen(
             onDismissRequest = { bulkDateDialog = false },
             confirmButton = {
                 TextButton(onClick = {
-                    val dueDate = dateState.selectedDateMillis?.let { DueDateTime.combine(it, 9, 0) }
+                    pendingBulkDate = dateState.selectedDateMillis
+                    bulkDateDialog = false
+                    if (pendingBulkDate != null) bulkTimeDialog = true
+                }) { Text("Set date") }
+            },
+            dismissButton = { TextButton(onClick = { bulkDateDialog = false }) { Text("Cancel") } },
+        ) { DatePicker(state = dateState) }
+    }
+    if (entryTimeDialog) {
+        val timePicker = rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { entryTimeDialog = false },
+            title = { Text("Due time") },
+            text = { TimePicker(state = timePicker) },
+            confirmButton = {
+                TextButton(onClick = {
+                    entryDueDate = pendingEntryDate?.let {
+                        DueDateTime.combine(it, timePicker.hour, timePicker.minute)
+                    }
+                    preDate = entryDueDate != null
+                    entryTimeDialog = false
+                }) { Text("Set time") }
+            },
+            dismissButton = { TextButton(onClick = { entryTimeDialog = false }) { Text("Cancel") } },
+        )
+    }
+    if (bulkTimeDialog) {
+        val timePicker = rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { bulkTimeDialog = false },
+            title = { Text("Due time") },
+            text = { TimePicker(state = timePicker) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val dueDate = pendingBulkDate?.let {
+                        DueDateTime.combine(it, timePicker.hour, timePicker.minute)
+                    }
                     if (dueDate != null) scope.launch {
                         val ids = selectedIds.toList()
                         model.dao.setDueDate(ids, dueDate, hasDueTime = true)
@@ -1262,11 +1331,11 @@ private fun TaskListDetailScreen(
                         }
                         selectedIds = emptySet()
                     }
-                    bulkDateDialog = false
-                }) { Text("Set date") }
+                    bulkTimeDialog = false
+                }) { Text("Set time") }
             },
-            dismissButton = { TextButton(onClick = { bulkDateDialog = false }) { Text("Cancel") } },
-        ) { DatePicker(state = dateState) }
+            dismissButton = { TextButton(onClick = { bulkTimeDialog = false }) { Text("Cancel") } },
+        )
     }
     if (viewOptionsDialog) {
         AlertDialog(
@@ -1612,13 +1681,16 @@ private fun TaskRow(
     val titleText = remember(task.title, linkColor) {
         linkAnnotatedString(capitalizeSentences(task.title), linkColor)
     }
+    var titleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val scope = rememberCoroutineScope()
+    val currentOnUpNext = rememberUpdatedState(onUpNext)
     val swipeState = rememberSwipeToDismissBoxState(positionalThreshold = { distance -> distance * 0.8f })
     LaunchedEffect(swipeState.currentValue) {
         when (swipeState.currentValue) {
             SwipeToDismissBoxValue.EndToStart -> animateExit(onDelete)
             SwipeToDismissBoxValue.StartToEnd -> {
-                swipeState.reset()
-                onUpNext()
+                scope.launch { swipeState.reset() }
+                currentOnUpNext.value()
             }
             else -> Unit
         }
@@ -1696,17 +1768,31 @@ private fun TaskRow(
                     Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         RoundCheckbox(checked = task.isCompleted, onCheckedChange = { completeTask() })
                         Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
-                            ClickableText(
+                            Text(
                                 text = titleText,
+                                modifier = Modifier.pointerInput(titleText) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        var up = down
+                                        while (up.pressed) {
+                                            up = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                                ?: return@awaitEachGesture
+                                        }
+                                        val offset = titleLayout?.getOffsetForPosition(up.position)
+                                        val annotation = offset?.let {
+                                            titleText.getStringAnnotations("URL", it, it).firstOrNull()
+                                        }
+                                        if (annotation != null) {
+                                            up.consume()
+                                            uriHandler.openUri(annotation.item)
+                                        }
+                                    }
+                                },
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     color = titleColor,
                                     textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                                 ),
-                                onClick = { offset ->
-                                    titleText.getStringAnnotations("URL", offset, offset)
-                                        .firstOrNull()
-                                        ?.let { uriHandler.openUri(it.item) }
-                                },
+                                onTextLayout = { titleLayout = it },
                             )
                             if (source != null || task.dueDate != null || task.isUpNext) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
@@ -1862,7 +1948,6 @@ private fun TaskDetailSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets(0) },
     ) {
         Column(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -1872,8 +1957,8 @@ private fun TaskDetailSheet(
                 Text("Task details", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = { requestSave(task.isCompleted) }) { Text("Save") }
             }
-            OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { dateDialog = true }) {
                     Icon(Icons.Rounded.CalendarMonth, null)
