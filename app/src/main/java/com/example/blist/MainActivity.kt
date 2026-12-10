@@ -1,5 +1,6 @@
 package com.example.blist
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -21,6 +22,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,12 +68,10 @@ import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +92,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -108,7 +111,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -139,23 +144,39 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val SMART_LIST = "list"
+private const val NAVIGATION_PREFERENCES = "navigation"
+private const val LAST_PAGE_KEY = "lastPage"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BListApp(model: TaskViewModel = viewModel()) {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val preferences = remember(context) {
+        context.getSharedPreferences(NAVIGATION_PREFERENCES, Context.MODE_PRIVATE)
+    }
+    val startDestination = remember(preferences) {
+        preferences.getString(LAST_PAGE_KEY, "lists") ?: "lists"
+    }
     val lists by model.lists.collectAsState()
-    val inbox by model.inbox.collectAsState()
-    LaunchedEffect(inbox?.id) {
-        inbox?.let { list ->
-            if (navController.currentDestination?.route == "lists") {
-                navController.navigate("detail/${list.id}?smartView=$SMART_LIST")
+    DisposableEffect(navController, preferences) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
+            val page = when (destination.route) {
+                "lists" -> "lists"
+                "detail/{listId}?smartView={smartView}" -> {
+                    val id = arguments?.getLong("listId")
+                    id?.let { "detail/$it?smartView=${arguments.getString("smartView") ?: SMART_LIST}" } ?: "lists"
+                }
+                else -> null
             }
+            if (page != null) preferences.edit().putString(LAST_PAGE_KEY, page).apply()
         }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
     }
     NavHost(
         navController = navController,
-        startDestination = "lists",
+        startDestination = startDestination,
     ) {
         composable("lists") {
             AllListsScreen(model, lists) { id, smart ->
@@ -236,7 +257,7 @@ private fun AllListsScreen(
                 val restoredTasks = root.getJSONArray("tasks").let { array ->
                     (0 until array.length()).map { i ->
                         val obj = array.getJSONObject(i)
-                        TaskItem(obj.getLong("id"), obj.getLong("listId"), obj.getString("title"), obj.optString("notes").takeUnless { it == "null" },
+                        TaskItem(obj.getLong("id"), obj.getLong("listId"), capitalizeSentences(obj.getString("title")), obj.optString("notes").takeUnless { it == "null" }?.let(::capitalizeSentences),
                             obj.getBoolean("isCompleted"), obj.optBoolean("isStarred"), obj.optLong("dueDate").takeIf { !obj.isNull("dueDate") },
                             obj.getInt("sortOrder"), obj.getLong("createdAt"), obj.optLong("deletedAt").takeIf { !obj.isNull("deletedAt") })
                     }
@@ -258,19 +279,21 @@ private fun AllListsScreen(
     var orderedLists by remember(lists) { mutableStateOf(lists.filterNot { it.isInbox }) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            LargeTopAppBar(
-                title = { if (searchOpen) {
-                    OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search lists") }, modifier = Modifier.fillMaxWidth())
-                } else Text("Lists") },
+            TopAppBar(
+                title = {
+                    if (searchOpen) {
+                        OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search lists") }, modifier = Modifier.fillMaxWidth().imePadding())
+                    }
+                },
                 actions = {
                     IconButton(onClick = { searchOpen = !searchOpen; query = "" }) { Icon(Icons.Rounded.Search, "Search") }
                     IconButton(onClick = { createBackup.launch("b-list-backup.json") }) { Icon(Icons.Rounded.Upload, "Backup & Restore") }
                     IconButton(onClick = { openBackup.launch(arrayOf("application/json", "text/*")) }) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
         floatingActionButton = {
@@ -376,7 +399,13 @@ private fun AllListsScreen(
             title = { Text("Create a list") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(listName, { listName = it }, label = { Text("List name") }, singleLine = true)
+                    OutlinedTextField(
+                        listName,
+                        { listName = it },
+                        label = { Text("List name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().imePadding(),
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         listOf("folder", "star", "today", "work").forEach { icon ->
                             IconButton(onClick = { newListIcon = icon }) {
@@ -438,6 +467,7 @@ private fun TaskListDetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val inbox = lists.firstOrNull { it.isInbox }
     val realListId = listId ?: inbox?.id
@@ -473,7 +503,10 @@ private fun TaskListDetailScreen(
                 return@launch
             }
             val due = if (preDate || smartView == "today") entryDueDate ?: model.todayStart() else null
-            lines.asReversed().forEach { model.dao.insertAtTop(TaskItem(listId = target, title = it, isStarred = preStar || smartView == "starred", dueDate = due)) }
+            lines.asReversed().forEach {
+                model.dao.insertAtTop(TaskItem(listId = target, title = capitalizeSentences(it), isStarred = preStar || smartView == "starred", dueDate = due))
+            }
+            listState.animateScrollToItem(0)
             input = ""
             preStar = smartView == "starred"
             preDate = smartView == "today"
@@ -483,13 +516,18 @@ private fun TaskListDetailScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
                     if (isSelection) Text("${selectedIds.size} selected")
-                    else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (isSelection) selectedIds = emptySet() else onBack() }) {
@@ -517,13 +555,9 @@ private fun TaskListDetailScreen(
                                 if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(ids, null)
                             }
                         }) { Icon(Icons.Rounded.Delete, "Delete selected") }
-                    } else {
-                        IconButton(onClick = { showCompleted = !showCompleted }) {
-                            Icon(Icons.Rounded.CheckCircle, "Completed tasks")
-                        }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
         bottomBar = {
@@ -550,16 +584,19 @@ private fun TaskListDetailScreen(
             )
         },
     ) { padding ->
-        if (active.isEmpty() && completed.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (active.isEmpty() && completed.isEmpty()) {
+                item(key = "empty-state") {
+                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
                 items(active, key = { it.id }) { task ->
                     TaskRow(
                         modifier = Modifier.animateItem(
@@ -683,7 +720,7 @@ private fun EntryBar(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -696,7 +733,7 @@ private fun EntryBar(
                     singleLine = false,
                     maxLines = 1,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         onSubmit()
                         focusRequester.requestFocus()
@@ -714,6 +751,29 @@ private fun EntryBar(
             }
             IconButton(onClick = onDateToggle, enabled = enabled) {
                 Icon(Icons.Rounded.CalendarMonth, "Set due today", tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundCheckbox(checked: Boolean, onCheckedChange: () -> Unit) {
+    IconButton(onClick = onCheckedChange, modifier = Modifier.size(48.dp)) {
+        Surface(
+            modifier = Modifier.size(24.dp),
+            shape = CircleShape,
+            color = if (checked) MaterialTheme.colorScheme.primary else Color.Transparent,
+            border = if (checked) null else BorderStroke(2.dp, MaterialTheme.colorScheme.onSurfaceVariant),
+        ) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (checked) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
             }
         }
     }
@@ -864,10 +924,10 @@ private fun TaskRow(
                     shadowElevation = if (dragging) elevation else 2.dp,
                 ) {
                     Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = task.isCompleted, onCheckedChange = { completeTask() })
+                        RoundCheckbox(checked = task.isCompleted, onCheckedChange = { completeTask() })
                         Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
                             Text(
-                                task.title,
+                                capitalizeSentences(task.title),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f) else MaterialTheme.colorScheme.onSurface,
                                 textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
@@ -903,26 +963,29 @@ private fun TaskDetailSheet(
     onMove: (Long, String, String?, Boolean, Long?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var title by remember(task.id) { mutableStateOf(task.title) }
-    var notes by remember(task.id) { mutableStateOf(task.notes.orEmpty()) }
+    var title by remember(task.id) { mutableStateOf(capitalizeSentences(task.title)) }
+    var notes by remember(task.id) { mutableStateOf(capitalizeSentences(task.notes.orEmpty())) }
     var starred by remember(task.id) { mutableStateOf(task.isStarred) }
     var due by remember(task.id) { mutableStateOf(task.dueDate) }
     var dateDialog by remember { mutableStateOf(false) }
     var listDialog by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, contentWindowInsets = { WindowInsets(0) }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Task details", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = { starred = !starred }) { Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = {
                     scope.launch {
-                        if (title.isNotBlank()) model.dao.updateDetails(task.id, title.trim(), notes.takeIf(String::isNotBlank), starred, due)
+                        if (title.isNotBlank()) model.dao.updateDetails(task.id, capitalizeSentences(title.trim()), notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences), starred, due)
                         onDismiss()
                     }
                 }) { Icon(Icons.Rounded.Check, "Save") }
             }
-            OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+            OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { dateDialog = true }) { Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(6.dp)); Text(due?.let(::dateLabel) ?: "Add due date") }
                 TextButton(onClick = { listDialog = true }) { Icon(Icons.Rounded.Folder, null); Spacer(Modifier.width(6.dp)); Text("Move") }
@@ -946,7 +1009,7 @@ private fun TaskDetailSheet(
     if (listDialog) {
         MoveTasksSheet(lists, onDismiss = { listDialog = false }) { target ->
             if (title.isNotBlank()) {
-                onMove(target, title.trim(), notes.takeIf(String::isNotBlank), starred, due)
+                onMove(target, capitalizeSentences(title.trim()), notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences), starred, due)
                 listDialog = false
             }
         }
@@ -993,6 +1056,21 @@ private fun listTint(name: String?): Color = when (name) {
     "today" -> MaterialTheme.colorScheme.secondary
     "work" -> MaterialTheme.colorScheme.primary
     else -> MaterialTheme.colorScheme.primary
+}
+
+private fun capitalizeSentences(text: String): String {
+    var capitalizeNextLetter = true
+    return buildString {
+        text.forEach { character ->
+            if (capitalizeNextLetter && character.isLetter()) {
+                append(character.toString().uppercase(Locale.getDefault()))
+                capitalizeNextLetter = false
+            } else {
+                append(character)
+                if (character == '.' || character == '!' || character == '?') capitalizeNextLetter = true
+            }
+        }
+    }
 }
 
 private fun dateLabel(millis: Long): String = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(millis))
