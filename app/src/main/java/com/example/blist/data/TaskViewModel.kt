@@ -5,7 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
-import java.util.Calendar
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 class TaskViewModel(application: Application) : AndroidViewModel(application) {
     val dao = TaskDatabase.get(application).taskDao()
@@ -26,18 +27,14 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         else -> listId?.let(dao::observeActiveCount) ?: dao.observeAllActiveCount()
     }
 
-    fun todayStart(): Long = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    fun todayStart(): Long = LocalDate.now()
+        .atStartOfDay(ZoneOffset.UTC)
+        .toInstant()
+        .toEpochMilli()
 
-    fun tomorrowStart(): Long = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-        add(Calendar.DAY_OF_YEAR, 1)
-    }.timeInMillis
+    fun tomorrowStart(): Long = LocalDate.now()
+        .plusDays(1)
+        .atStartOfDay(ZoneOffset.UTC)
+        .toInstant()
+        .toEpochMilli()
 }

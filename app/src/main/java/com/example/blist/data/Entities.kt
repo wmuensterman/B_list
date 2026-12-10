@@ -24,7 +24,7 @@ data class TaskList(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("listId"), Index("deletedAt"), Index("dueDate")],
+    indices = [Index("listId"), Index("deletedAt"), Index("dueDate"), Index("reminderMinuteOfDay")],
 )
 data class TaskItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -37,4 +37,5 @@ data class TaskItem(
     val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    val reminderMinuteOfDay: Int? = null,
 )

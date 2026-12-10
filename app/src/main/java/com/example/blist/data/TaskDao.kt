@@ -87,6 +87,15 @@ interface TaskDao {
     @Query("UPDATE task_items SET deletedAt = :deletedAt WHERE id IN (:ids)")
     suspend fun setDeletedAt(ids: List<Long>, deletedAt: Long?)
 
+    @Query("UPDATE task_items SET dueDate = :dueDate WHERE id IN (:ids)")
+    suspend fun setDueDate(ids: List<Long>, dueDate: Long?)
+
+    @Query("UPDATE task_items SET reminderMinuteOfDay = :minuteOfDay WHERE id = :id")
+    suspend fun setReminderMinuteOfDay(id: Long, minuteOfDay: Int?)
+
+    @Query("SELECT * FROM task_items WHERE reminderMinuteOfDay IS NOT NULL AND dueDate IS NOT NULL AND isCompleted = 0 AND deletedAt IS NULL")
+    suspend fun getTasksWithReminders(): List<TaskItem>
+
     @Query("SELECT * FROM task_items WHERE id = :id LIMIT 1")
     suspend fun getTask(id: Long): TaskItem?
 
@@ -128,18 +137,19 @@ interface TaskDao {
         notes: String?,
         starred: Boolean,
         dueDate: Long?,
+        reminderMinuteOfDay: Int?,
     ) {
-        updateTaskDetailsFields(id, title, notes, dueDate)
+        updateTaskDetailsFields(id, title, notes, dueDate, reminderMinuteOfDay)
         setStarred(id, starred)
         moveTask(id, listId, 0)
     }
 
-    @Query("UPDATE task_items SET title = :title, notes = :notes, dueDate = :dueDate WHERE id = :id")
-    suspend fun updateTaskDetailsFields(id: Long, title: String, notes: String?, dueDate: Long?)
+    @Query("UPDATE task_items SET title = :title, notes = :notes, dueDate = :dueDate, reminderMinuteOfDay = :reminderMinuteOfDay WHERE id = :id")
+    suspend fun updateTaskDetailsFields(id: Long, title: String, notes: String?, dueDate: Long?, reminderMinuteOfDay: Int?)
 
     @Transaction
-    suspend fun saveTaskDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?) {
-        updateTaskDetailsFields(id, title, notes, dueDate)
+    suspend fun saveTaskDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?, reminderMinuteOfDay: Int?) {
+        updateTaskDetailsFields(id, title, notes, dueDate, reminderMinuteOfDay)
         setStarred(id, starred)
     }
 
