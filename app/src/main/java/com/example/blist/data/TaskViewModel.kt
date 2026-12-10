@@ -17,7 +17,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun tasks(listId: Long?, smartView: String) = when (smartView) {
         "starred" -> dao.observeStarredTasks()
         "up_next" -> dao.observeUpNextTasks()
-        "today" -> dao.observeTodayTasks(tomorrowLocalStart(), tomorrowDateOnlyStart())
+        "scheduled" -> dao.observeScheduledTasks()
         "completed" -> dao.observeCompletedTasks()
         "all" -> dao.observeAllTasks()
         else -> listId?.let(dao::observeTasksForList) ?: dao.observeAllTasks()
@@ -26,7 +26,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun countFlow(listId: Long?, smartView: String) = when (smartView) {
         "starred" -> dao.observeStarredCount()
         "up_next" -> dao.observeUpNextCount()
-        "today" -> dao.observeTodayCount(tomorrowLocalStart(), tomorrowDateOnlyStart())
+        "scheduled" -> dao.observeScheduledCount()
         "completed" -> dao.observeCompletedCount()
         "all" -> dao.observeAllActiveCount()
         else -> listId?.let(dao::observeActiveCount) ?: dao.observeAllActiveCount()

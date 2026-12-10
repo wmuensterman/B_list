@@ -39,8 +39,8 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 1")
     fun observeCompletedCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND ((hasDueTime = 1 AND dueDate < :tomorrowLocal) OR (hasDueTime = 0 AND dueDate < :tomorrowDateOnly))")
-    fun observeTodayCount(tomorrowLocal: Long, tomorrowDateOnly: Long): Flow<Int>
+    @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL")
+    fun observeScheduledCount(): Flow<Int>
 
     @Query("SELECT * FROM task_items WHERE listId = :listId AND deletedAt IS NULL ORDER BY isCompleted ASC, sortOrder ASC, createdAt DESC")
     fun observeTasksForList(listId: Long): Flow<List<TaskItem>>
@@ -54,8 +54,8 @@ interface TaskDao {
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 1 ORDER BY sortOrder ASC, createdAt DESC")
     fun observeCompletedTasks(): Flow<List<TaskItem>>
 
-    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND ((hasDueTime = 1 AND dueDate < :tomorrowLocal) OR (hasDueTime = 0 AND dueDate < :tomorrowDateOnly)) ORDER BY dueDate ASC, sortOrder ASC")
-    fun observeTodayTasks(tomorrowLocal: Long, tomorrowDateOnly: Long): Flow<List<TaskItem>>
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL ORDER BY dueDate ASC, sortOrder ASC")
+    fun observeScheduledTasks(): Flow<List<TaskItem>>
 
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL ORDER BY isCompleted ASC, sortOrder ASC, createdAt DESC")
     fun observeAllTasks(): Flow<List<TaskItem>>

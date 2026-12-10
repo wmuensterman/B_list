@@ -20,6 +20,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,7 +32,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -122,18 +122,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -153,6 +151,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -256,6 +255,7 @@ private fun BListApp(
     }
     val lastPage = remember(preferences) {
         preferences.getString(LAST_PAGE_KEY, "lists")
+            ?.replace("smartView=today", "smartView=scheduled")
             ?.takeIf { it == "lists" || it.startsWith("detail/") }
             ?: "lists"
     }
@@ -447,7 +447,7 @@ private fun AllListsScreen(
     val inboxCount by (inbox?.let { model.dao.observeActiveCount(it.id) } ?: model.dao.observeAllActiveCount()).collectAsState(initial = 0)
     val starredCount by model.dao.observeStarredCount().collectAsState(initial = 0)
     val upNextCount by model.dao.observeUpNextCount().collectAsState(initial = 0)
-    val todayCount by model.dao.observeTodayCount(model.tomorrowLocalStart(), model.tomorrowDateOnlyStart()).collectAsState(initial = 0)
+    val scheduledCount by model.dao.observeScheduledCount().collectAsState(initial = 0)
     val completedCount by model.dao.observeCompletedCount().collectAsState(initial = 0)
     val allCount by model.dao.observeAllActiveCount().collectAsState(initial = 0)
     val smartListCards = listOf(
@@ -460,8 +460,8 @@ private fun AllListsScreen(
         SmartListCard("up_next", "Up Next", Icons.Rounded.PlayArrow, upNextCount) {
             onOpenList(-1, "up_next")
         },
-        SmartListCard("today", "Today", Icons.Rounded.Today, todayCount) {
-            onOpenList(-1, "today")
+        SmartListCard("scheduled", "Scheduled", Icons.Rounded.CalendarMonth, scheduledCount) {
+            onOpenList(-1, "scheduled")
         },
         SmartListCard("completed", "Completed", Icons.Rounded.CheckCircle, completedCount) {
             onOpenList(-1, "completed")
@@ -473,7 +473,14 @@ private fun AllListsScreen(
     var visibleSmartLists by remember(smartListPreferences) {
         mutableStateOf(
             smartListCards
-                .filter { smartListPreferences.getBoolean("show_${it.key}", true) }
+                .filter {
+                    val legacyToday = if (it.key == "scheduled") {
+                        smartListPreferences.getBoolean("show_today", true)
+                    } else {
+                        true
+                    }
+                    smartListPreferences.getBoolean("show_${it.key}", legacyToday)
+                }
                 .map { it.key }
                 .toSet(),
         )
@@ -726,6 +733,8 @@ private fun TaskListDetailScreen(
     val hapticFeedback = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
+    var pendingUndo by remember { mutableStateOf<PendingUndo?>(null) }
+    val currentPendingUndo = rememberUpdatedState(pendingUndo)
     val inbox = lists.firstOrNull { it.isInbox }
     val realListId = listId ?: inbox?.id
     val taskViewPreferences = remember(context) {
@@ -739,7 +748,8 @@ private fun TaskListDetailScreen(
     val groupingPreferenceKey = "$viewPreferenceKey-$TASK_GROUPING_KEY"
     val sortingPreferenceKey = "$viewPreferenceKey-$TASK_SORTING_KEY"
     var taskGrouping by remember(taskViewPreferences, groupingPreferenceKey) {
-        mutableStateOf(taskViewPreferences.getString(groupingPreferenceKey, "none") ?: "none")
+        val defaultGrouping = if (smartView == "scheduled") "due_date" else "none"
+        mutableStateOf(taskViewPreferences.getString(groupingPreferenceKey, defaultGrouping) ?: defaultGrouping)
     }
     var taskSorting by remember(taskViewPreferences, sortingPreferenceKey) {
         mutableStateOf(taskViewPreferences.getString(sortingPreferenceKey, "manual") ?: "manual")
@@ -751,7 +761,7 @@ private fun TaskListDetailScreen(
     val title = when (smartView) {
         "starred" -> "Star"
         "up_next" -> "Up Next"
-        "today" -> "Today"
+        "scheduled" -> "Scheduled"
         "completed" -> "Completed"
         "all" -> "All"
         else -> lists.firstOrNull { it.id == realListId }?.name ?: "Inbox"
@@ -759,7 +769,7 @@ private fun TaskListDetailScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var entryVisible by rememberSaveable { mutableStateOf(false) }
     var preStar by rememberSaveable { mutableStateOf(smartView == "starred") }
-    var preDate by rememberSaveable { mutableStateOf(smartView == "today") }
+    var preDate by rememberSaveable { mutableStateOf(smartView == "scheduled") }
     var entryDueDate by rememberSaveable { mutableStateOf<Long?>(null) }
     var dateDialog by remember { mutableStateOf(false) }
     var entryTimeDialog by remember { mutableStateOf(false) }
@@ -791,6 +801,18 @@ private fun TaskListDetailScreen(
         sortTaskItems(completed, taskSorting)
     }
 
+    fun restorePendingUndo() {
+        val undo = currentPendingUndo.value ?: return
+        pendingUndo = null
+        scope.launch {
+            val restored = model.dao.setDeletedAt(undo.ids, null)
+            undo.ids.forEach { ReminderScheduler.rescheduleTask(context, model.dao, it) }
+            if (restored != undo.ids.size) {
+                snackbar.showSnackbar("Some tasks could not be restored.")
+            }
+        }
+    }
+
     fun insertLines(raw: String) {
         val lines = raw.split('\n').map(String::trim).filter(String::isNotEmpty)
         if (lines.isEmpty()) return
@@ -800,7 +822,7 @@ private fun TaskListDetailScreen(
                 snackbar.showSnackbar("Inbox is not ready yet")
                 return@launch
             }
-            val due = if (preDate || smartView == "today") {
+            val due = if (preDate || smartView == "scheduled") {
                 entryDueDate ?: DueDateTime.combine(model.todayStart(), 9, 0)
             } else {
                 null
@@ -826,7 +848,7 @@ private fun TaskListDetailScreen(
             listState.animateScrollToItem(0)
             input = ""
             preStar = smartView == "starred"
-            preDate = smartView == "today"
+            preDate = smartView == "scheduled"
             entryDueDate = null
             keyboard?.show()
         }
@@ -836,14 +858,14 @@ private fun TaskListDetailScreen(
         containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = {
             SnackbarHost(snackbar) { data ->
-                val actionLabel = data.visuals.actionLabel
                 Snackbar(
-                    action = if (actionLabel != null) {
+                    action = data.visuals.actionLabel?.let { label ->
                         {
-                            TextButton(onClick = { data.performAction() }) { Text(actionLabel) }
+                            TextButton(onClick = {
+                                restorePendingUndo()
+                                data.performAction()
+                            }) { Text(label) }
                         }
-                    } else {
-                        null
                     },
                     content = { Text(data.visuals.message) },
                 )
@@ -906,16 +928,13 @@ private fun TaskListDetailScreen(
                                     model.dao.setDeletedAt(ids, System.currentTimeMillis())
                                     ids.forEach { ReminderScheduler.cancel(context, it) }
                                     selectedIds = emptySet()
+                                    pendingUndo = PendingUndo(ids)
                                     val result = snackbar.showSnackbar(
                                         "Tasks deleted",
                                         "Undo",
                                         duration = SnackbarDuration.Long,
                                     )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        val restored = model.dao.setDeletedAt(ids, null)
-                                        ids.forEach { ReminderScheduler.rescheduleTask(context, model.dao, it) }
-                                        if (restored != ids.size) snackbar.showSnackbar("Some tasks could not be restored.")
-                                    }
+                                    if (result != SnackbarResult.ActionPerformed) pendingUndo = null
                                 }
                             },
                             tooltip = "Delete selected tasks",
@@ -1047,16 +1066,13 @@ private fun TaskListDetailScreen(
                                     scope.launch {
                                         model.dao.setDeletedAt(task.id, System.currentTimeMillis())
                                         ReminderScheduler.cancel(context, task.id)
+                                        pendingUndo = PendingUndo(listOf(task.id))
                                         val result = snackbar.showSnackbar(
                                             "Task deleted",
                                             "Undo",
                                             duration = SnackbarDuration.Long,
                                         )
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            val restored = model.dao.setDeletedAt(task.id, null)
-                                            ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                                            if (restored == 0) snackbar.showSnackbar("Could not restore task.")
-                                        }
+                                        if (result != SnackbarResult.ActionPerformed) pendingUndo = null
                                     }
                                 },
                                 onReorder = { direction ->
@@ -1129,16 +1145,13 @@ private fun TaskListDetailScreen(
                                     scope.launch {
                                         model.dao.setDeletedAt(task.id, System.currentTimeMillis())
                                         ReminderScheduler.cancel(context, task.id)
+                                        pendingUndo = PendingUndo(listOf(task.id))
                                         val result = snackbar.showSnackbar(
                                             "Task deleted",
                                             "Undo",
                                             duration = SnackbarDuration.Long,
                                         )
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            val restored = model.dao.setDeletedAt(task.id, null)
-                                            ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                                            if (restored == 0) snackbar.showSnackbar("Could not restore task.")
-                                        }
+                                        if (result != SnackbarResult.ActionPerformed) pendingUndo = null
                                     }
                                 },
                                 onReorder = {},
@@ -1257,7 +1270,17 @@ private fun TaskListDetailScreen(
                     if (pendingEntryDate != null) entryTimeDialog = true
                 }) { Text("Set date") }
             },
-            dismissButton = { TextButton(onClick = { dateDialog = false }) { Text("Cancel") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        entryDueDate = null
+                        pendingEntryDate = null
+                        preDate = false
+                        dateDialog = false
+                    }) { Text("Clear") }
+                    TextButton(onClick = { dateDialog = false }) { Text("Cancel") }
+                }
+            },
         ) { DatePicker(state = dateState) }
     }
     if (bulkDateDialog) {
@@ -1271,7 +1294,21 @@ private fun TaskListDetailScreen(
                     if (pendingBulkDate != null) bulkTimeDialog = true
                 }) { Text("Set date") }
             },
-            dismissButton = { TextButton(onClick = { bulkDateDialog = false }) { Text("Cancel") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val ids = selectedIds.toList()
+                        scope.launch {
+                            model.dao.setDueDate(ids, null, hasDueTime = false)
+                            ids.forEach { ReminderScheduler.rescheduleTask(context, model.dao, it) }
+                            selectedIds = emptySet()
+                        }
+                        pendingBulkDate = null
+                        bulkDateDialog = false
+                    }) { Text("Clear") }
+                    TextButton(onClick = { bulkDateDialog = false }) { Text("Cancel") }
+                }
+            },
         ) { DatePicker(state = dateState) }
     }
     if (entryTimeDialog) {
@@ -1332,7 +1369,7 @@ private fun TaskListDetailScreen(
                     Text("Group by", style = MaterialTheme.typography.titleSmall)
                     listOf(
                         "none" to "None",
-                        "due_date" to "Due date",
+                        "due_date" to if (smartView == "scheduled") "Date" else "Due date",
                         "starred" to "Star",
                         "up_next" to "Up Next",
                     ).let { options ->
@@ -1675,17 +1712,8 @@ private fun TaskRow(
     }
     var titleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val currentOnUpNext = rememberUpdatedState(onUpNext)
-    val swipeState = rememberSwipeToDismissBoxState(positionalThreshold = { distance -> distance * 0.8f })
-    LaunchedEffect(swipeState.currentValue) {
-        when (swipeState.currentValue) {
-            SwipeToDismissBoxValue.EndToStart -> animateExit(onDelete)
-            SwipeToDismissBoxValue.StartToEnd -> {
-                swipeState.reset()
-                currentOnUpNext.value()
-            }
-            else -> Unit
-        }
-    }
+    var dragOffset by remember(task.id) { mutableStateOf(0f) }
+    val animatedDragOffset by animateFloatAsState(dragOffset, label = "task swipe")
     AnimatedVisibility(
         modifier = modifier.fillMaxWidth(),
         visibleState = visibilityState,
@@ -1694,50 +1722,87 @@ private fun TaskRow(
         exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
             shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
-        SwipeToDismissBox(
-            modifier = Modifier.fillMaxWidth(),
-            state = swipeState,
-            enableDismissFromStartToEnd = true,
-            enableDismissFromEndToStart = true,
-            backgroundContent = {
-                val isDelete = swipeState.dismissDirection == SwipeToDismissBoxValue.EndToStart
-                Surface(
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
-                    color = if (isDelete) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Box(Modifier.padding(horizontal = 18.dp), contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart) {
-                        Icon(if (isDelete) Icons.Rounded.Delete else Icons.Rounded.PlayArrow, null, tint = if (isDelete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer)
+        Box(
+            modifier = Modifier.fillMaxWidth()
+                .pointerInput(task.id) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var horizontalMovement = 0f
+                        var verticalMovement = 0f
+                        var horizontalGesture = false
+                        val threshold = 80.dp.toPx()
+                        val maxOffset = 160.dp.toPx()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val delta = change.positionChange()
+                                horizontalMovement += delta.x
+                                verticalMovement += delta.y
+                                if (
+                                    abs(horizontalMovement) > viewConfiguration.touchSlop &&
+                                    abs(horizontalMovement) > abs(verticalMovement)
+                                ) {
+                                    horizontalGesture = true
+                                    dragOffset = horizontalMovement.coerceIn(-maxOffset, maxOffset)
+                                    change.consume()
+                                }
+                            }
+                        } finally {
+                            if (horizontalGesture && abs(horizontalMovement) > threshold) {
+                                if (horizontalMovement > 0f) currentOnUpNext.value() else animateExit(onDelete)
+                            }
+                            dragOffset = 0f
+                        }
                     }
+                },
+        ) {
+            Surface(
+                modifier = Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)),
+                color = if (dragOffset < 0f) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Box(
+                    Modifier.matchParentSize().padding(horizontal = 18.dp),
+                    contentAlignment = if (dragOffset < 0f) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    Icon(
+                        if (dragOffset < 0f) Icons.Rounded.Delete else Icons.Rounded.PlayArrow,
+                        null,
+                        tint = if (dragOffset < 0f) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
-            },
-            content = {
+            }
                 Surface(
                     modifier = Modifier.fillMaxWidth()
+                        .graphicsLayer { translationX = animatedDragOffset }
                         .combinedClickable(onClick = onClick)
                         .pointerInput(task.id, reorderable) {
                         if (!reorderable) return@pointerInput
-                        var moved = false
-                        var totalMovement = 0f
-                        var verticalMovement = 0f
-                        val dragThreshold = 48.dp.toPx()
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                moved = false
-                                totalMovement = 0f
-                                verticalMovement = 0f
-                                dragging = true
-                            },
-                            onDragEnd = {
-                                dragging = false
-                                if (!moved) currentOnLongClick()
-                            },
-                            onDragCancel = { dragging = false },
-                            onDrag = { change, dragAmount ->
-                                totalMovement += hypot(dragAmount.x, dragAmount.y)
-                                verticalMovement += dragAmount.y
-                                if (totalMovement > viewConfiguration.touchSlop) moved = true
-                                if (reorderable && abs(verticalMovement) > viewConfiguration.touchSlop) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (down.isConsumed) return@awaitEachGesture
+                            val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                            longPress.consume()
+
+                            var moved = false
+                            var verticalMovement = 0f
+                            val dragThreshold = 48.dp.toPx()
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    val delta = change.positionChange()
+                                    verticalMovement += delta.y
+                                    if (abs(verticalMovement) > viewConfiguration.touchSlop) {
+                                        moved = true
+                                        dragging = true
+                                    }
                                     while (verticalMovement >= dragThreshold) {
                                         currentOnReorder(1)
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -1748,10 +1813,13 @@ private fun TaskRow(
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                         verticalMovement += dragThreshold
                                     }
+                                    change.consume()
                                 }
-                                change.consume()
-                            },
-                        )
+                            } finally {
+                                dragging = false
+                                if (!moved) currentOnLongClick()
+                            }
+                        }
                         },
                     shape = RoundedCornerShape(12.dp),
                         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else containerColor,
@@ -1829,8 +1897,7 @@ private fun TaskRow(
                         }
                     }
                 }
-            },
-        )
+        }
     }
 }
 
@@ -1939,10 +2006,11 @@ private fun TaskDetailSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1960,7 +2028,10 @@ private fun TaskDetailSheet(
                 TextButton(onClick = { listDialog = true }) { Icon(painterResource(R.drawable.move_item), null); Spacer(Modifier.width(6.dp)); Text("Move") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { starred = !starred }) {
+                ToggleButton(
+                    checked = starred,
+                    onCheckedChange = { starred = it },
+                ) {
                     Icon(
                         if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         null,
@@ -1969,7 +2040,10 @@ private fun TaskDetailSheet(
                     Spacer(Modifier.width(6.dp))
                     Text("Star")
                 }
-                TextButton(onClick = { upNext = !upNext }) {
+                ToggleButton(
+                    checked = upNext,
+                    onCheckedChange = { upNext = it },
+                ) {
                     Icon(
                         Icons.Rounded.PlayArrow,
                         null,
@@ -1980,10 +2054,13 @@ private fun TaskDetailSheet(
                 }
             }
             Row {
-                TextButton(onClick = { requestSave(!task.isCompleted) }) {
+                ToggleButton(
+                    checked = task.isCompleted,
+                    onCheckedChange = { requestSave(it) },
+                ) {
                     Icon(Icons.Rounded.Check, null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (task.isCompleted) "Mark incomplete" else "Complete")
+                    Text("Complete")
                 }
             }
             if (dueHasTime && due != null) {
@@ -2315,8 +2392,12 @@ private fun openWebLink(context: Context, url: String) {
         Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
     } catch (_: IllegalArgumentException) {
         Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
     }
 }
+
+private data class PendingUndo(val ids: List<Long>)
 
 private fun linkAnnotatedString(text: String, linkColor: Color) = buildAnnotatedString {
     append(text)
@@ -2325,7 +2406,11 @@ private fun linkAnnotatedString(text: String, linkColor: Color) = buildAnnotated
         val start = matcher.start()
         val end = matcher.end()
         val url = matcher.group().let {
-            if (it.startsWith("www.", ignoreCase = true)) "https://$it" else it
+            if (it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)) {
+                it
+            } else {
+                "https://$it"
+            }
         }
 
         addStringAnnotation("URL", url, start, end)
