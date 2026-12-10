@@ -36,16 +36,16 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND dueDate < :tomorrow")
     fun observeTodayCount(tomorrow: Long): Flow<Int>
 
-    @Query("SELECT * FROM task_items WHERE listId = :listId AND deletedAt IS NULL ORDER BY isCompleted ASC, isStarred DESC, sortOrder ASC, createdAt DESC")
+    @Query("SELECT * FROM task_items WHERE listId = :listId AND deletedAt IS NULL ORDER BY isCompleted ASC, sortOrder ASC, createdAt DESC")
     fun observeTasksForList(listId: Long): Flow<List<TaskItem>>
 
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isStarred = 1 ORDER BY sortOrder ASC, createdAt DESC")
     fun observeStarredTasks(): Flow<List<TaskItem>>
 
-    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND dueDate < :tomorrow ORDER BY dueDate ASC, isStarred DESC, sortOrder ASC")
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND dueDate IS NOT NULL AND dueDate < :tomorrow ORDER BY dueDate ASC, sortOrder ASC")
     fun observeTodayTasks(tomorrow: Long): Flow<List<TaskItem>>
 
-    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL ORDER BY isCompleted ASC, isStarred DESC, sortOrder ASC, createdAt DESC")
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL ORDER BY isCompleted ASC, sortOrder ASC, createdAt DESC")
     fun observeAllTasks(): Flow<List<TaskItem>>
 
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL ORDER BY listId ASC, sortOrder ASC")
@@ -79,7 +79,7 @@ interface TaskDao {
     suspend fun setCompleted(id: Long, completed: Boolean)
 
     @Query("UPDATE task_items SET isStarred = :starred WHERE id = :id")
-    suspend fun setStarred(id: Long, starred: Boolean)
+    suspend fun updateStarred(id: Long, starred: Boolean)
 
     @Query("UPDATE task_items SET deletedAt = :deletedAt WHERE id = :id")
     suspend fun setDeletedAt(id: Long, deletedAt: Long?)
@@ -87,8 +87,30 @@ interface TaskDao {
     @Query("UPDATE task_items SET deletedAt = :deletedAt WHERE id IN (:ids)")
     suspend fun setDeletedAt(ids: List<Long>, deletedAt: Long?)
 
-    @Query("UPDATE task_items SET isStarred = :starred WHERE id IN (:ids)")
-    suspend fun setStarred(ids: List<Long>, starred: Boolean)
+    @Query("SELECT * FROM task_items WHERE id = :id LIMIT 1")
+    suspend fun getTask(id: Long): TaskItem?
+
+    @Query("UPDATE task_items SET sortOrder = sortOrder + 1 WHERE listId = :listId AND isCompleted = :isCompleted AND deletedAt IS NULL AND id != :taskId AND sortOrder >= 0")
+    suspend fun shiftTasksForPromotion(listId: Long, isCompleted: Boolean, taskId: Long)
+
+    @Query("UPDATE task_items SET isStarred = :starred, sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateStarredAndOrder(id: Long, starred: Boolean, sortOrder: Int)
+
+    @Transaction
+    suspend fun setStarred(id: Long, starred: Boolean) {
+        val task = getTask(id) ?: return
+        if (starred && !task.isStarred) {
+            shiftTasksForPromotion(task.listId, task.isCompleted, task.id)
+            updateStarredAndOrder(task.id, true, 0)
+        } else {
+            updateStarred(task.id, starred)
+        }
+    }
+
+    @Transaction
+    suspend fun setStarred(ids: List<Long>, starred: Boolean) {
+        ids.forEach { setStarred(it, starred) }
+    }
 
     @Query("UPDATE task_items SET listId = :listId, sortOrder = :sortOrder WHERE id = :id")
     suspend fun moveTask(id: Long, listId: Long, sortOrder: Int)
@@ -107,18 +129,28 @@ interface TaskDao {
         starred: Boolean,
         dueDate: Long?,
     ) {
-        updateDetails(id, title, notes, starred, dueDate)
+        updateTaskDetailsFields(id, title, notes, dueDate)
+        setStarred(id, starred)
         moveTask(id, listId, 0)
     }
 
-    @Query("UPDATE task_items SET title = :title, notes = :notes, isStarred = :starred, dueDate = :dueDate WHERE id = :id")
-    suspend fun updateDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?)
+    @Query("UPDATE task_items SET title = :title, notes = :notes, dueDate = :dueDate WHERE id = :id")
+    suspend fun updateTaskDetailsFields(id: Long, title: String, notes: String?, dueDate: Long?)
+
+    @Transaction
+    suspend fun saveTaskDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?) {
+        updateTaskDetailsFields(id, title, notes, dueDate)
+        setStarred(id, starred)
+    }
 
     @Query("UPDATE task_items SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun updateTaskOrder(id: Long, sortOrder: Int)
 
     @Query("UPDATE task_lists SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun updateListOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE task_lists SET name = :name, iconName = :iconName WHERE id = :id AND isInbox = 0")
+    suspend fun updateListDetails(id: Long, name: String, iconName: String?)
 
     @Transaction
     suspend fun reorderTasks(ids: List<Long>) {

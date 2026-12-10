@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.MutableTransitionState
@@ -20,10 +21,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,13 +38,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,7 +58,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MoreVert
@@ -72,15 +70,19 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -107,9 +109,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -245,6 +251,7 @@ private fun AllListsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
     val snackbar = remember { SnackbarHostState() }
     var creatingList by remember { mutableStateOf(false) }
     var listName by remember { mutableStateOf("") }
@@ -310,6 +317,7 @@ private fun AllListsScreen(
     val todayCount by model.dao.observeTodayCount(model.tomorrowStart()).collectAsState(initial = 0)
     val allCount by model.dao.observeAllActiveCount().collectAsState(initial = 0)
     var orderedLists by remember(lists) { mutableStateOf(lists.filterNot { it.isInbox }) }
+    val visibleLists = orderedLists.filter { it.name.contains(query, ignoreCase = true) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -352,77 +360,91 @@ private fun AllListsScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SmartCard("Today", Icons.Rounded.Today, todayCount, Modifier.weight(1f)) { onOpenList(-1, "today") }
-                        SmartCard("All Tasks", Icons.AutoMirrored.Rounded.List, allCount, Modifier.weight(1f)) { onOpenList(-1, "all") }
+                        SmartCard("All", Icons.AutoMirrored.Rounded.List, allCount, Modifier.weight(1f)) { onOpenList(-1, "all") }
                     }
                 }
             }
             item(key = "my-lists-header") { Text("My Lists", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 2.dp)) }
-            itemsIndexed(orderedLists.filter { it.name.contains(query, ignoreCase = true) }, key = { _, list -> "list-${list.id}" }) { index, list ->
+            items(visibleLists, key = { list -> "list-${list.id}" }) { list ->
                 val count by model.dao.observeActiveCount(list.id).collectAsState(initial = 0)
-                val state = rememberSwipeToDismissBoxState()
-                LaunchedEffect(state.currentValue) {
-                    if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
-                        scope.launch {
-                            val result = snackbar.showSnackbar("List deleted", "Undo")
-                            if (result != SnackbarResult.ActionPerformed) model.dao.deleteList(list.id)
-                            state.reset()
-                        }
+                var dragging by remember(list.id) { mutableStateOf(false) }
+                val elevation by animateDpAsState(
+                    targetValue = if (dragging) 8.dp else 2.dp,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "list drag elevation",
+                )
+                val containerColor by animateColorAsState(
+                    targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "list drag surface",
+                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                            placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                        )
+                        .combinedClickable(onClick = { onOpenList(list.id, SMART_LIST) })
+                        .pointerInput(list.id) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                if (down.isConsumed) return@awaitEachGesture
+                                val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                                longPress.consume()
+
+                                var verticalMovement = 0f
+                                val dragThreshold = 48.dp.toPx()
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        val delta = change.positionChange()
+                                        verticalMovement += delta.y
+                                        if (abs(verticalMovement) > viewConfiguration.touchSlop) dragging = true
+                                        while (verticalMovement >= dragThreshold) {
+                                            val index = orderedLists.indexOfFirst { it.id == list.id }
+                                            if (index >= 0 && index < orderedLists.lastIndex) {
+                                                orderedLists = orderedLists.toMutableList().apply { add(index + 1, removeAt(index)) }.also { movedLists ->
+                                                    scope.launch { model.dao.reorderLists(movedLists.map { it.id }) }
+                                                }
+                                                hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                            }
+                                            verticalMovement -= dragThreshold
+                                        }
+                                        while (verticalMovement <= -dragThreshold) {
+                                            val index = orderedLists.indexOfFirst { it.id == list.id }
+                                            if (index > 0) {
+                                                orderedLists = orderedLists.toMutableList().apply { add(index - 1, removeAt(index)) }.also { movedLists ->
+                                                    scope.launch { model.dao.reorderLists(movedLists.map { it.id }) }
+                                                }
+                                                hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                            }
+                                            verticalMovement += dragThreshold
+                                        }
+                                        change.consume()
+                                    }
+                                } finally {
+                                    dragging = false
+                                }
+                            }
+                        },
+                    shape = RoundedCornerShape(12.dp),
+                    color = containerColor,
+                    shadowElevation = elevation,
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
+                        Spacer(Modifier.width(12.dp))
+                        Text(list.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        CountBadge(count)
                     }
                 }
-                SwipeToDismissBox(
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                        placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                    ),
-                    state = state,
-                    enableDismissFromStartToEnd = false,
-                    backgroundContent = {
-                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterEnd) {
-                            Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                        }
-                    },
-                    content = {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenList(list.id, SMART_LIST) }),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 2.dp,
-                        ) {
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
-                                Spacer(Modifier.width(12.dp))
-                                Text(list.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                CountBadge(count)
-                                Icon(Icons.Rounded.DragHandle, "Reorder", modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .size(22.dp)
-                                    .pointerInput(orderedLists, index) {
-                                        var drag = 0f
-                                        detectDragGestures(
-                                            onDragEnd = { drag = 0f },
-                                            onDragCancel = { drag = 0f },
-                                            onDrag = { change, amount ->
-                                                drag += amount.y
-                                                if (drag > 54 && index < orderedLists.lastIndex) {
-                                                    orderedLists = orderedLists.toMutableList().apply { add(index + 1, removeAt(index)) }.also { moved ->
-                                                        scope.launch { model.dao.reorderLists(moved.map { it.id }) }
-                                                    }
-                                                    drag -= 54
-                                                } else if (drag < -54 && index > 0) {
-                                                    orderedLists = orderedLists.toMutableList().apply { add(index - 1, removeAt(index)) }.also { moved ->
-                                                        scope.launch { model.dao.reorderLists(moved.map { it.id }) }
-                                                    }
-                                                    drag += 54
-                                                }
-                                                change.consume()
-                                            },
-                                        )
-                                    })
-                            }
-                        }
-                    },
-                )
             }
         }
     }
@@ -438,6 +460,7 @@ private fun AllListsScreen(
                         label = { Text("List name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().imePadding(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         listOf("folder", "star", "today", "work").forEach { icon ->
@@ -450,7 +473,7 @@ private fun AllListsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val name = listName.trim()
+                    val name = capitalizeSentences(listName.trim())
                     if (name.isNotEmpty()) scope.launch {
                         model.dao.insertList(TaskList(name = name, iconName = newListIcon, sortOrder = lists.size))
                         creatingList = false
@@ -489,6 +512,41 @@ private fun CountBadge(count: Int) {
     }
 }
 
+@Composable
+private fun SwipeDismissibleSnackbarHost(hostState: SnackbarHostState) {
+    SnackbarHost(hostState) { data ->
+        val offsetX = remember(data) { Animatable(0f) }
+        val scope = rememberCoroutineScope()
+        Snackbar(
+            snackbarData = data,
+            modifier = Modifier
+                .graphicsLayer { translationX = offsetX.value }
+                .pointerInput(data) {
+                    var dragDistance = 0f
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (abs(dragDistance) > size.width * 0.35f) {
+                                data.dismiss()
+                            } else {
+                                scope.launch { offsetX.animateTo(0f, tween(180)) }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch { offsetX.animateTo(0f, tween(180)) }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            dragDistance += dragAmount
+                            scope.launch {
+                                offsetX.snapTo((offsetX.value + dragAmount).coerceIn(-size.width.toFloat(), size.width.toFloat()))
+                            }
+                            change.consume()
+                        },
+                    )
+                },
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun TaskListDetailScreen(
@@ -500,19 +558,23 @@ private fun TaskListDetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val hapticFeedback = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val inbox = lists.firstOrNull { it.isInbox }
     val realListId = listId ?: inbox?.id
+    val currentList = lists.firstOrNull { it.id == realListId }
+    val canManageList = smartView == SMART_LIST && currentList != null && !currentList.isInbox
     val taskFlow = remember(realListId, smartView) { model.tasks(realListId, smartView) }
     val tasks by taskFlow.collectAsState(initial = emptyList())
     val title = when (smartView) {
         "starred" -> "Starred"
         "today" -> "Today"
-        "all" -> "All Tasks"
+        "all" -> "All"
         else -> lists.firstOrNull { it.id == realListId }?.name ?: "Inbox"
     }
     var input by rememberSaveable { mutableStateOf("") }
+    var entryVisible by rememberSaveable { mutableStateOf(false) }
     var preStar by rememberSaveable { mutableStateOf(smartView == "starred") }
     var preDate by rememberSaveable { mutableStateOf(smartView == "today") }
     var entryDueDate by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -521,6 +583,12 @@ private fun TaskListDetailScreen(
     var editing by remember { mutableStateOf<TaskItem?>(null) }
     var moveTaskIds by remember { mutableStateOf<List<Long>?>(null) }
     var showCompleted by rememberSaveable { mutableStateOf(false) }
+    var listMenuExpanded by remember { mutableStateOf(false) }
+    var renamingList by remember { mutableStateOf(false) }
+    var changingListIcon by remember { mutableStateOf(false) }
+    var confirmingListDelete by remember { mutableStateOf(false) }
+    var editedListName by remember { mutableStateOf("") }
+    var editedListIcon by remember { mutableStateOf("folder") }
     val isSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = isSelection) { selectedIds = emptySet() }
     val completed = tasks.filter { it.isCompleted }
@@ -550,7 +618,7 @@ private fun TaskListDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SwipeDismissibleSnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
@@ -569,7 +637,10 @@ private fun TaskListDetailScreen(
                 },
                 actions = {
                     if (isSelection) {
-                        IconButton(onClick = { selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet() }) {
+                        IconButton(onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet()
+                        }) {
                             Icon(Icons.Rounded.CheckCircle, "Select all or clear")
                         }
                         IconButton(onClick = {
@@ -588,89 +659,73 @@ private fun TaskListDetailScreen(
                                 if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(ids, null)
                             }
                         }) { Icon(Icons.Rounded.Delete, "Delete selected") }
+                    } else if (canManageList) {
+                        Box {
+                            IconButton(onClick = { listMenuExpanded = true }) {
+                                Icon(Icons.Rounded.MoreVert, "List options")
+                            }
+                            DropdownMenu(
+                                expanded = listMenuExpanded,
+                                onDismissRequest = { listMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Rename list") },
+                                    onClick = {
+                                        editedListName = currentList.name
+                                        listMenuExpanded = false
+                                        renamingList = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Change icon") },
+                                    onClick = {
+                                        editedListIcon = currentList.iconName ?: "folder"
+                                        listMenuExpanded = false
+                                        changingListIcon = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete list") },
+                                    onClick = {
+                                        listMenuExpanded = false
+                                        confirmingListDelete = true
+                                    },
+                                )
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
-        bottomBar = {
-            EntryBar(
-                value = input,
-                onValueChange = { value ->
-                    if ('\n' in value) {
-                        val lines = value.split('\n')
-                        input = lines.last()
-                        insertLines(lines.dropLast(1).joinToString("\n"))
-                    } else input = value
-                },
-                starred = preStar,
-                onStarToggle = { preStar = !preStar },
-                dated = preDate || entryDueDate != null,
-                onDateToggle = {
-                    if (preDate || entryDueDate != null) {
-                        preDate = false
-                        entryDueDate = null
-                    } else dateDialog = true
-                },
-                onSubmit = { insertLines(input) },
-                enabled = !isSelection && realListId != null,
-            )
+        floatingActionButton = {
+            if (!entryVisible && !isSelection && realListId != null) {
+                FloatingActionButton(onClick = { entryVisible = true }) {
+                    Icon(Icons.Rounded.Add, "Add task")
+                }
+            }
         },
     ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (active.isEmpty() && completed.isEmpty()) {
-                item(key = "empty-state") {
-                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            } else {
-                items(active, key = { it.id }) { task ->
-                    TaskRow(
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                            placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                            fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                        ),
-                        task = task,
-                        source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
-                        selected = task.id in selectedIds,
-                        selectionMode = isSelection,
-                        onClick = { if (isSelection) selectedIds = selectedIds.toMutableSet().apply { if (task.id in this) remove(task.id) else add(task.id) } else editing = task },
-                        onLongClick = { selectedIds = selectedIds + task.id },
-                        onStar = { scope.launch { model.dao.setStarred(task.id, !task.isStarred) } },
-                        onComplete = { scope.launch { model.dao.setCompleted(task.id, !task.isCompleted) } },
-                        onDelete = {
-                            scope.launch {
-                                model.dao.setDeletedAt(task.id, System.currentTimeMillis())
-                                val result = snackbar.showSnackbar("Task deleted", "Undo")
-                                if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(task.id, null)
-                            }
-                        },
-                        onReorder = { direction -> scope.launch { reorderTaskGroup(model, tasks, task, direction) } },
-                        reorderable = smartView == "list",
-                    )
-                }
-                if (completed.isNotEmpty()) {
-                    item(key = "completed-header") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 2.dp,
-                        ) {
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${if (showCompleted) "Hide" else "Show"} Completed (${completed.size})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                                Icon(if (showCompleted) Icons.Rounded.Close else Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 10.dp,
+                    bottom = if (entryVisible) 180.dp else 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (active.isEmpty() && completed.isEmpty()) {
+                    item(key = "empty-state") {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    if (showCompleted) items(completed, key = { it.id }) { task ->
+                } else {
+                    items(active, key = { it.id }) { task ->
                         TaskRow(
                             modifier = Modifier.animateItem(
                                 fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -681,8 +736,18 @@ private fun TaskListDetailScreen(
                             source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
                             selected = task.id in selectedIds,
                             selectionMode = isSelection,
-                            onClick = { if (isSelection) selectedIds = selectedIds.toMutableSet().apply { if (task.id in this) remove(task.id) else add(task.id) } else editing = task },
-                            onLongClick = { selectedIds = selectedIds + task.id },
+                            onClick = {
+                                if (isSelection) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedIds = selectedIds.toMutableSet().apply { if (task.id in this) remove(task.id) else add(task.id) }
+                                } else editing = task
+                            },
+                            onLongClick = {
+                                if (task.id !in selectedIds) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedIds = selectedIds + task.id
+                                }
+                            },
                             onStar = { scope.launch { model.dao.setStarred(task.id, !task.isStarred) } },
                             onComplete = { scope.launch { model.dao.setCompleted(task.id, !task.isCompleted) } },
                             onDelete = {
@@ -692,13 +757,163 @@ private fun TaskListDetailScreen(
                                     if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(task.id, null)
                                 }
                             },
-                            onReorder = {},
-                            reorderable = false,
+                            onReorder = { direction -> scope.launch { reorderTaskGroup(model, tasks, task, direction) } },
+                            reorderable = smartView == "list",
                         )
+                    }
+                    if (completed.isNotEmpty()) {
+                        item(key = "completed-header") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 2.dp,
+                            ) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${if (showCompleted) "Hide" else "Show"} Completed (${completed.size})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                    Icon(if (showCompleted) Icons.Rounded.Close else Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        if (showCompleted) items(completed, key = { it.id }) { task ->
+                            TaskRow(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                                    placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                    fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                                ),
+                                task = task,
+                                source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
+                                selected = task.id in selectedIds,
+                                selectionMode = isSelection,
+                                onClick = {
+                                    if (isSelection) {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        selectedIds = selectedIds.toMutableSet().apply { if (task.id in this) remove(task.id) else add(task.id) }
+                                    } else editing = task
+                                },
+                                onLongClick = {
+                                    if (task.id !in selectedIds) {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        selectedIds = selectedIds + task.id
+                                    }
+                                },
+                                onStar = { scope.launch { model.dao.setStarred(task.id, !task.isStarred) } },
+                                onComplete = { scope.launch { model.dao.setCompleted(task.id, !task.isCompleted) } },
+                                onDelete = {
+                                    scope.launch {
+                                        model.dao.setDeletedAt(task.id, System.currentTimeMillis())
+                                        val result = snackbar.showSnackbar("Task deleted", "Undo")
+                                        if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(task.id, null)
+                                    }
+                                },
+                                onReorder = {},
+                                reorderable = false,
+                            )
+                        }
                     }
                 }
             }
+            if (entryVisible && !isSelection) {
+                EntryBar(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    value = input,
+                    onValueChange = { value ->
+                        if ('\n' in value) {
+                            val lines = value.split('\n')
+                            input = lines.last()
+                            insertLines(lines.dropLast(1).joinToString("\n"))
+                        } else input = value
+                    },
+                    starred = preStar,
+                    onStarToggle = { preStar = !preStar },
+                    dated = preDate || entryDueDate != null,
+                    onDateToggle = {
+                        if (preDate || entryDueDate != null) {
+                            preDate = false
+                            entryDueDate = null
+                        } else dateDialog = true
+                    },
+                    onSubmit = { insertLines(input) },
+                    onClose = {
+                        entryVisible = false
+                        keyboard?.hide()
+                    },
+                    enabled = !isSelection && realListId != null,
+                )
+            }
         }
+    }
+
+    if (renamingList && currentList != null) {
+        AlertDialog(
+            onDismissRequest = { renamingList = false },
+            title = { Text("Rename list") },
+            text = {
+                OutlinedTextField(
+                    value = editedListName,
+                    onValueChange = { editedListName = it },
+                    label = { Text("List name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = capitalizeSentences(editedListName.trim())
+                    if (name.isNotEmpty()) scope.launch {
+                        model.dao.updateListDetails(currentList.id, name, currentList.iconName)
+                        renamingList = false
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renamingList = false }) { Text("Cancel") } },
+        )
+    }
+    if (changingListIcon && currentList != null) {
+        AlertDialog(
+            onDismissRequest = { changingListIcon = false },
+            title = { Text("Change list icon") },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    listOf("folder", "star", "today", "work").forEach { icon ->
+                        IconButton(onClick = { editedListIcon = icon }) {
+                            Icon(
+                                listIcon(icon),
+                                icon,
+                                tint = if (editedListIcon == icon) listTint(icon) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        model.dao.updateListDetails(currentList.id, currentList.name, editedListIcon)
+                        changingListIcon = false
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { changingListIcon = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmingListDelete && currentList != null) {
+        AlertDialog(
+            onDismissRequest = { confirmingListDelete = false },
+            title = { Text("Delete list?") },
+            text = { Text("\"${currentList.name}\" and its tasks will be permanently deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        model.dao.deleteList(currentList.id)
+                        confirmingListDelete = false
+                        onBack()
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingListDelete = false }) { Text("Cancel") } },
+        )
     }
 
     if (dateDialog) {
@@ -731,7 +946,7 @@ private fun TaskListDetailScreen(
 }
 
 private suspend fun reorderTaskGroup(model: TaskViewModel, tasks: List<TaskItem>, task: TaskItem, direction: Int) {
-    val group = tasks.filter { it.isCompleted == task.isCompleted && it.isStarred == task.isStarred }
+    val group = tasks.filter { it.isCompleted == task.isCompleted }
     val index = group.indexOfFirst { it.id == task.id }
     val target = (index + direction).coerceIn(0, group.lastIndex)
     if (index == target) return
@@ -742,6 +957,7 @@ private suspend fun reorderTaskGroup(model: TaskViewModel, tasks: List<TaskItem>
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EntryBar(
+    modifier: Modifier = Modifier,
     value: String,
     onValueChange: (String) -> Unit,
     starred: Boolean,
@@ -749,43 +965,53 @@ private fun EntryBar(
     dated: Boolean,
     onDateToggle: () -> Unit,
     onSubmit: () -> Unit,
+    onClose: () -> Unit,
     enabled: Boolean,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
+    Row(
+        modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp,
         ) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, modifier = Modifier.weight(1f)) {
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    enabled = enabled,
-                    singleLine = false,
-                    maxLines = 1,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        onSubmit()
-                        focusRequester.requestFocus()
-                        keyboard?.show()
-                    }),
-                    modifier = Modifier.focusRequester(focusRequester).padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth(),
-                    decorationBox = { inner ->
-                        if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        inner()
-                    },
-                )
-            }
-            IconButton(onClick = onStarToggle, enabled = enabled) {
-                Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = onDateToggle, enabled = enabled) {
-                Icon(Icons.Rounded.CalendarMonth, "Set due today", tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = false,
+                maxLines = 5,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    onSubmit()
+                    focusRequester.requestFocus()
+                    keyboard?.show()
+                }),
+                modifier = Modifier.focusRequester(focusRequester).padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth(),
+                decorationBox = { inner ->
+                    if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    inner()
+                },
+            )
         }
+        IconButton(onClick = onStarToggle, enabled = enabled) {
+            Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onDateToggle, enabled = enabled) {
+            Icon(Icons.Rounded.CalendarMonth, "Set due today", tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close entry") }
     }
 }
 
@@ -828,6 +1054,7 @@ private fun TaskRow(
     onReorder: (Int) -> Unit,
     reorderable: Boolean = true,
 ) {
+    val hapticFeedback = LocalHapticFeedback.current
     var dragging by remember(task.id) { mutableStateOf(false) }
     var exitAction by remember(task.id) { mutableStateOf<(() -> Unit)?>(null) }
     val visibilityState = remember(task.id) { MutableTransitionState(true) }
@@ -934,10 +1161,12 @@ private fun TaskRow(
                                     if (draggingStarted) {
                                         while (verticalMovement >= dragThreshold) {
                                             onReorder(1)
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                             verticalMovement -= dragThreshold
                                         }
                                         while (verticalMovement <= -dragThreshold) {
                                             onReorder(-1)
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                             verticalMovement += dragThreshold
                                         }
                                     }
@@ -1012,7 +1241,7 @@ private fun TaskDetailSheet(
                 IconButton(onClick = { starred = !starred }) { Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = {
                     scope.launch {
-                        if (title.isNotBlank()) model.dao.updateDetails(task.id, capitalizeSentences(title.trim()), notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences), starred, due)
+                        if (title.isNotBlank()) model.dao.saveTaskDetails(task.id, capitalizeSentences(title.trim()), notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences), starred, due)
                         onDismiss()
                     }
                 }) { Icon(Icons.Rounded.Check, "Save") }
