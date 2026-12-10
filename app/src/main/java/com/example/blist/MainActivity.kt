@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
@@ -37,6 +36,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,26 +54,35 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.House
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.QuestionMark
+import androidx.compose.material.icons.rounded.Sailing
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Today
@@ -128,6 +137,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -136,6 +146,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
@@ -396,13 +407,8 @@ private fun AllListsScreen(
             items(visibleLists, key = { list -> "list-${list.id}" }) { list ->
                 val count by model.dao.observeActiveCount(list.id).collectAsState(initial = 0)
                 var dragging by remember(list.id) { mutableStateOf(false) }
-                val elevation by animateDpAsState(
-                    targetValue = if (dragging) 8.dp else 2.dp,
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                    label = "list drag elevation",
-                )
                 val containerColor by animateColorAsState(
-                    targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
+                    targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
                     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "list drag surface",
                 )
@@ -464,7 +470,6 @@ private fun AllListsScreen(
                         },
                     shape = RoundedCornerShape(12.dp),
                     color = containerColor,
-                    shadowElevation = elevation,
                 ) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
@@ -515,8 +520,7 @@ private fun SmartCard(label: String, icon: androidx.compose.ui.graphics.vector.I
     Surface(
         modifier = modifier.height(104.dp).combinedClickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -808,8 +812,7 @@ private fun TaskListDetailScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                shadowElevation = 2.dp,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
                             ) {
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text("${if (showCompleted) "Hide" else "Show"} Completed (${completed.size})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -1026,7 +1029,7 @@ private fun EntryBar(
         keyboard?.show()
     }
     Row(
-        modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 2.dp),
+        modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp).padding(top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
@@ -1150,13 +1153,8 @@ private fun TaskRow(
     fun completeTask() {
         if (task.isCompleted) onComplete() else animateExit(onComplete)
     }
-    val elevation by animateDpAsState(
-        targetValue = if (dragging) 8.dp else 0.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "task drag elevation",
-    )
     val containerColor by animateColorAsState(
-        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
+        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "task drag surface",
     )
@@ -1250,13 +1248,8 @@ private fun TaskRow(
                             }
                         },
                     shape = RoundedCornerShape(12.dp),
-                    color = when {
-                        selected -> MaterialTheme.colorScheme.secondaryContainer
-                        dragging -> containerColor
-                        else -> containerColor
-                    },
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else containerColor,
                     border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    shadowElevation = if (dragging) elevation else 2.dp,
                 ) {
                     Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         RoundCheckbox(checked = task.isCompleted, onCheckedChange = { completeTask() })
@@ -1391,9 +1384,8 @@ private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove:
             lists.forEach { list ->
                 Surface(
                     modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onMove(list.id) }),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = RoundedCornerShape(12.dp),
-                    shadowElevation = 2.dp,
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(listIcon(list.iconName), null, tint = MaterialTheme.colorScheme.primary)
@@ -1408,28 +1400,43 @@ private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove:
 }
 
 private val listIconChoices = listOf(
+    "book_2" to "Book 2",
+    "bookmark" to "Bookmark",
     "call" to "Call",
+    "chess_knight" to "Chess knight",
     "cloud" to "Cloud",
     "coffee" to "Coffee",
+    "computer" to "Computer",
     "electric_bolt" to "Electric bolt",
     "favorite" to "Favorite",
+    "fitness_center" to "Fitness center",
     "folder" to "Folder",
     "house" to "House",
+    "ink_pen" to "Ink pen",
     "music_note" to "Music note",
+    "palette" to "Palette",
+    "park" to "Park",
     "priority_high" to "Priority high",
     "question_mark" to "Question mark",
+    "sailing" to "Sailing",
+    "school" to "School",
     "sentiment_satisfied" to "Sentiment satisfied",
     "shopping_bag" to "Shopping bag",
     "snowflake" to "Snowflake",
+    "sports_esports" to "Sports esports",
     "star" to "Star",
     "sunny" to "Sunny",
     "today" to "Today",
+    "trophy" to "Trophy",
     "work" to "Work",
 )
 
 @Composable
 private fun ListIconPicker(selected: String, onSelect: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         listIconChoices.chunked(5).forEach { rowIcons ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 rowIcons.forEach { (name, label) ->
@@ -1448,24 +1455,36 @@ private fun ListIconPicker(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun listIcon(name: String?) = when (name) {
+private fun listIcon(name: String?): ImageVector = when (name) {
     "inbox" -> Icons.Rounded.Inbox
     "today" -> Icons.Rounded.Today
     "star" -> Icons.Rounded.Star
     "work" -> Icons.Rounded.Work
+    "book_2" -> ImageVector.vectorResource(R.drawable.book_2)
+    "bookmark" -> Icons.Rounded.Bookmark
     "call" -> Icons.Rounded.Call
+    "chess_knight" -> ImageVector.vectorResource(R.drawable.chess_knight)
     "cloud" -> Icons.Rounded.Cloud
     "coffee" -> Icons.Rounded.Coffee
+    "computer" -> Icons.Rounded.Computer
     "electric_bolt" -> Icons.Rounded.ElectricBolt
     "favorite" -> Icons.Rounded.Favorite
+    "fitness_center" -> Icons.Rounded.FitnessCenter
     "house" -> Icons.Rounded.House
+    "ink_pen" -> ImageVector.vectorResource(R.drawable.ink_pen)
     "music_note" -> Icons.Rounded.MusicNote
+    "palette" -> Icons.Rounded.Palette
+    "park" -> Icons.Rounded.Park
     "priority_high" -> Icons.Rounded.PriorityHigh
     "question_mark" -> Icons.Rounded.QuestionMark
+    "sailing" -> Icons.Rounded.Sailing
+    "school" -> Icons.Rounded.School
     "sentiment_satisfied" -> Icons.Rounded.SentimentSatisfied
     "shopping_bag" -> Icons.Rounded.ShoppingBag
     "snowflake" -> Icons.Rounded.AcUnit
+    "sports_esports" -> Icons.Rounded.SportsEsports
     "sunny" -> Icons.Rounded.WbSunny
+    "trophy" -> Icons.Rounded.EmojiEvents
     else -> Icons.Rounded.Folder
 }
 
