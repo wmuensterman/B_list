@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Patterns
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -785,8 +787,8 @@ private fun TaskListDetailScreen(
     val active = if (smartView == "completed") tasks else tasks.filterNot { it.isCompleted }
     val todayStart = model.todayStart()
     val tomorrowDateOnlyStart = model.tomorrowDateOnlyStart()
-    val activeSections = remember(active, taskGrouping, taskSorting, todayStart, tomorrowDateOnlyStart) {
-        groupTasks(active, taskGrouping, taskSorting, todayStart, tomorrowDateOnlyStart)
+    val activeSections = remember(active, taskGrouping, taskSorting, todayStart, tomorrowDateOnlyStart, lists) {
+        groupTasks(active, taskGrouping, taskSorting, todayStart, tomorrowDateOnlyStart, lists)
     }
     val sortedCompleted = remember(completed, taskSorting) {
         sortTaskItems(completed, taskSorting)
@@ -842,9 +844,10 @@ private fun TaskListDetailScreen(
                     action = if (actionLabel != null) {
                         {
                             TextButton(onClick = {
-                                data.performAction()
-                                undoAction?.invoke()
+                                val action = undoAction
                                 undoAction = null
+                                action?.invoke()
+                                data.performAction()
                             }) { Text(actionLabel) }
                         }
                     } else {
@@ -1349,7 +1352,9 @@ private fun TaskListDetailScreen(
                         "due_date" to "Due date",
                         "starred" to "Star",
                         "up_next" to "Up Next",
-                    ).forEach { (value, label) ->
+                    ).let { options ->
+                        if (smartView == "all") options + ("list" to "List") else options
+                    }.forEach { (value, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(
                                 selected = taskGrouping == value,
@@ -1437,6 +1442,7 @@ private fun groupTasks(
     sorting: String,
     todayStart: Long,
     tomorrowDateOnlyStart: Long,
+    lists: List<TaskList>,
 ): List<TaskSection> {
     val groups = when (grouping) {
         "due_date" -> listOf(
@@ -1459,6 +1465,9 @@ private fun groupTasks(
             Triple("up-next", "Up Next", tasks.filter { it.isUpNext }),
             Triple("not-up-next", "Not Up Next", tasks.filterNot { it.isUpNext }),
         )
+        "list" -> lists.map { list ->
+            Triple("list-${list.id}", list.name, tasks.filter { it.listId == list.id })
+        }
         else -> return listOf(TaskSection("tasks", null, sortTaskItems(tasks, sorting)))
     }
 
@@ -1672,6 +1681,7 @@ private fun TaskRow(
         label = "task drag surface",
     )
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     val titleColor = when {
         selected -> MaterialTheme.colorScheme.onSecondaryContainer
         task.isCompleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f)
@@ -1682,14 +1692,13 @@ private fun TaskRow(
         linkAnnotatedString(capitalizeSentences(task.title), linkColor)
     }
     var titleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val scope = rememberCoroutineScope()
     val currentOnUpNext = rememberUpdatedState(onUpNext)
     val swipeState = rememberSwipeToDismissBoxState(positionalThreshold = { distance -> distance * 0.8f })
     LaunchedEffect(swipeState.currentValue) {
         when (swipeState.currentValue) {
             SwipeToDismissBoxValue.EndToStart -> animateExit(onDelete)
             SwipeToDismissBoxValue.StartToEnd -> {
-                scope.launch { swipeState.reset() }
+                swipeState.reset()
                 currentOnUpNext.value()
             }
             else -> Unit
@@ -1784,7 +1793,11 @@ private fun TaskRow(
                                         }
                                         if (annotation != null) {
                                             up.consume()
-                                            uriHandler.openUri(annotation.item)
+                                            try {
+                                                uriHandler.openUri(annotation.item)
+                                            } catch (_: IllegalArgumentException) {
+                                                Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                     }
                                 },
@@ -1948,9 +1961,10 @@ private fun TaskDetailSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets.ime },
     ) {
         Column(
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
