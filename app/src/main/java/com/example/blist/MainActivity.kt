@@ -1155,7 +1155,12 @@ private fun TaskListDetailScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Group by", style = MaterialTheme.typography.titleSmall)
-                    listOf("none" to "None", "due_date" to "Due date", "starred" to "Starred status").forEach { (value, label) ->
+                    listOf(
+                        "none" to "None",
+                        "due_date" to "Due date",
+                        "starred" to "Starred status",
+                        "up_next" to "Up Next status",
+                    ).forEach { (value, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(
                                 selected = taskGrouping == value,
@@ -1258,6 +1263,10 @@ private fun groupTasks(
         "starred" -> listOf(
             Triple("starred", "Starred", tasks.filter { it.isStarred }),
             Triple("not-starred", "Not starred", tasks.filterNot { it.isStarred }),
+        )
+        "up_next" -> listOf(
+            Triple("up-next", "Up Next", tasks.filter { it.isUpNext }),
+            Triple("not-up-next", "Not Up Next", tasks.filterNot { it.isUpNext }),
         )
         else -> return listOf(TaskSection("tasks", null, sortTaskItems(tasks, sorting)))
     }
