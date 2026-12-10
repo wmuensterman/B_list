@@ -53,19 +53,32 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.House
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SentimentSatisfied
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -81,6 +94,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -93,8 +107,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -117,6 +135,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
@@ -320,7 +339,7 @@ private fun AllListsScreen(
     val visibleLists = orderedLists.filter { it.name.contains(query, ignoreCase = true) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceDim,
+        containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -330,11 +349,20 @@ private fun AllListsScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { searchOpen = !searchOpen; query = "" }) { Icon(Icons.Rounded.Search, "Search") }
-                    IconButton(onClick = { createBackup.launch("b-list-backup.json") }) { Icon(Icons.Rounded.Upload, "Backup & Restore") }
-                    IconButton(onClick = { openBackup.launch(arrayOf("application/json", "text/*")) }) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
+                    TopBarIconButton(
+                        onClick = { searchOpen = !searchOpen; query = "" },
+                        tooltip = "Search lists",
+                    ) { Icon(Icons.Rounded.Search, "Search lists") }
+                    TopBarIconButton(
+                        onClick = { createBackup.launch("b-list-backup.json") },
+                        tooltip = "Back up lists",
+                    ) { Icon(Icons.Rounded.Upload, "Back up lists") }
+                    TopBarIconButton(
+                        onClick = { openBackup.launch(arrayOf("application/json", "text/*")) },
+                        tooltip = "Restore backup",
+                    ) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceDim),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         floatingActionButton = {
@@ -463,13 +491,7 @@ private fun AllListsScreen(
                         modifier = Modifier.fillMaxWidth().imePadding(),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        listOf("folder", "star", "today", "work").forEach { icon ->
-                            IconButton(onClick = { newListIcon = icon }) {
-                                Icon(listIcon(icon), icon, tint = if (newListIcon == icon) listTint(icon) else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+                    ListIconPicker(selected = newListIcon, onSelect = { newListIcon = it })
                 }
             },
             confirmButton = {
@@ -618,7 +640,7 @@ private fun TaskListDetailScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceDim,
+        containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = { SwipeDismissibleSnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -632,39 +654,58 @@ private fun TaskListDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = { if (isSelection) selectedIds = emptySet() else onBack() }) {
-                        Icon(if (isSelection) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (isSelection) "Clear selection" else "Back")
+                    TopBarIconButton(
+                        onClick = { if (isSelection) selectedIds = emptySet() else onBack() },
+                        tooltip = if (isSelection) "Clear selection" else "Back",
+                    ) {
+                        Icon(
+                            if (isSelection) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
+                            if (isSelection) "Clear selection" else "Back",
+                        )
                     }
                 },
                 actions = {
                     if (isSelection) {
-                        IconButton(onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                            selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet()
-                        }) {
-                            Icon(Icons.Rounded.CheckCircle, "Select all or clear")
+                        TopBarIconButton(
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet()
+                            },
+                            tooltip = "Select all or clear",
+                        ) {
+                            Icon(painterResource(R.drawable.select_all), "Select all or clear")
                         }
-                        IconButton(onClick = {
-                            scope.launch {
-                                val starred = selectedIds.any { id -> tasks.firstOrNull { it.id == id }?.isStarred == false }
-                                model.dao.setStarred(selectedIds.toList(), starred)
-                            }
-                        }) { Icon(Icons.Rounded.Star, "Star selected") }
-                        IconButton(onClick = { moveTaskIds = selectedIds.toList() }) { Icon(Icons.Rounded.Folder, "Move to list") }
-                        IconButton(onClick = {
-                            val ids = selectedIds.toList()
-                            scope.launch {
-                                model.dao.setDeletedAt(ids, System.currentTimeMillis())
-                                selectedIds = emptySet()
-                                val result = snackbar.showSnackbar("Tasks deleted", "Undo")
-                                if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(ids, null)
-                            }
-                        }) { Icon(Icons.Rounded.Delete, "Delete selected") }
+                        TopBarIconButton(
+                            onClick = {
+                                scope.launch {
+                                    val starred = selectedIds.any { id -> tasks.firstOrNull { it.id == id }?.isStarred == false }
+                                    model.dao.setStarred(selectedIds.toList(), starred)
+                                }
+                            },
+                            tooltip = "Star selected tasks",
+                        ) { Icon(Icons.Rounded.Star, "Star selected tasks") }
+                        TopBarIconButton(
+                            onClick = { moveTaskIds = selectedIds.toList() },
+                            tooltip = "Move selected tasks",
+                        ) { Icon(painterResource(R.drawable.move_item), "Move selected tasks") }
+                        TopBarIconButton(
+                            onClick = {
+                                val ids = selectedIds.toList()
+                                scope.launch {
+                                    model.dao.setDeletedAt(ids, System.currentTimeMillis())
+                                    selectedIds = emptySet()
+                                    val result = snackbar.showSnackbar("Tasks deleted", "Undo")
+                                    if (result == SnackbarResult.ActionPerformed) model.dao.setDeletedAt(ids, null)
+                                }
+                            },
+                            tooltip = "Delete selected tasks",
+                        ) { Icon(Icons.Rounded.Delete, "Delete selected tasks") }
                     } else if (canManageList) {
                         Box {
-                            IconButton(onClick = { listMenuExpanded = true }) {
-                                Icon(Icons.Rounded.MoreVert, "List options")
-                            }
+                            TopBarIconButton(
+                                onClick = { listMenuExpanded = true },
+                                tooltip = "List options",
+                            ) { Icon(Icons.Rounded.MoreVert, "List options") }
                             DropdownMenu(
                                 expanded = listMenuExpanded,
                                 onDismissRequest = { listMenuExpanded = false },
@@ -696,7 +737,7 @@ private fun TaskListDetailScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceDim),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         floatingActionButton = {
@@ -878,17 +919,7 @@ private fun TaskListDetailScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Change list icon") },
             text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    listOf("folder", "star", "today", "work").forEach { icon ->
-                        IconButton(onClick = { editedListIcon = icon }) {
-                            Icon(
-                                listIcon(icon),
-                                icon,
-                                tint = if (editedListIcon == icon) listTint(icon) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+                ListIconPicker(selected = editedListIcon, onSelect = { editedListIcon = it })
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -960,6 +991,22 @@ private suspend fun reorderTaskGroup(model: TaskViewModel, tasks: List<TaskItem>
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun TopBarIconButton(
+    onClick: () -> Unit,
+    tooltip: String,
+    icon: @Composable () -> Unit,
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(tooltip) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick) { icon() }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun EntryBar(
     modifier: Modifier = Modifier,
     value: String,
@@ -979,7 +1026,7 @@ private fun EntryBar(
         keyboard?.show()
     }
     Row(
-        modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
@@ -1113,7 +1160,7 @@ private fun TaskRow(
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "task drag surface",
     )
-    val swipeState = rememberSwipeToDismissBoxState()
+    val swipeState = rememberSwipeToDismissBoxState(positionalThreshold = { distance -> distance * 0.7f })
     LaunchedEffect(swipeState.currentValue) {
         when (swipeState.currentValue) {
             SwipeToDismissBoxValue.EndToStart -> animateExit(onDelete)
@@ -1360,18 +1407,71 @@ private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove:
     }
 }
 
+private val listIconChoices = listOf(
+    "call" to "Call",
+    "cloud" to "Cloud",
+    "coffee" to "Coffee",
+    "electric_bolt" to "Electric bolt",
+    "favorite" to "Favorite",
+    "folder" to "Folder",
+    "house" to "House",
+    "music_note" to "Music note",
+    "priority_high" to "Priority high",
+    "question_mark" to "Question mark",
+    "sentiment_satisfied" to "Sentiment satisfied",
+    "shopping_bag" to "Shopping bag",
+    "snowflake" to "Snowflake",
+    "star" to "Star",
+    "sunny" to "Sunny",
+    "today" to "Today",
+    "work" to "Work",
+)
+
+@Composable
+private fun ListIconPicker(selected: String, onSelect: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        listIconChoices.chunked(5).forEach { rowIcons ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                rowIcons.forEach { (name, label) ->
+                    IconButton(onClick = { onSelect(name) }, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            listIcon(name),
+                            label,
+                            tint = if (selected == name) listTint(name) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                repeat(5 - rowIcons.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun listIcon(name: String?) = when (name) {
     "inbox" -> Icons.Rounded.Inbox
     "today" -> Icons.Rounded.Today
     "star" -> Icons.Rounded.Star
     "work" -> Icons.Rounded.Work
+    "call" -> Icons.Rounded.Call
+    "cloud" -> Icons.Rounded.Cloud
+    "coffee" -> Icons.Rounded.Coffee
+    "electric_bolt" -> Icons.Rounded.ElectricBolt
+    "favorite" -> Icons.Rounded.Favorite
+    "house" -> Icons.Rounded.House
+    "music_note" -> Icons.Rounded.MusicNote
+    "priority_high" -> Icons.Rounded.PriorityHigh
+    "question_mark" -> Icons.Rounded.QuestionMark
+    "sentiment_satisfied" -> Icons.Rounded.SentimentSatisfied
+    "shopping_bag" -> Icons.Rounded.ShoppingBag
+    "snowflake" -> Icons.Rounded.AcUnit
+    "sunny" -> Icons.Rounded.WbSunny
     else -> Icons.Rounded.Folder
 }
 
 @Composable
 private fun listTint(name: String?): Color = when (name) {
-    "star" -> MaterialTheme.colorScheme.tertiary
+    "star", "favorite" -> MaterialTheme.colorScheme.tertiary
     "today" -> MaterialTheme.colorScheme.secondary
     "work" -> MaterialTheme.colorScheme.primary
     else -> MaterialTheme.colorScheme.primary
