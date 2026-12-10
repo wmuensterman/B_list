@@ -12,7 +12,6 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -28,7 +27,7 @@ fun BListTheme(content: @Composable () -> Unit) {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
         dark -> darkColorScheme()
         else -> lightColorScheme()
-    }.copy(surfaceContainer = if (dark) Color(0xFF1C1C1C) else Color(0xFFEFEFEF))
+    }
 
     if (!view.isInEditMode) {
         val window = (view.context as Activity).window

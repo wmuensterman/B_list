@@ -320,7 +320,7 @@ private fun AllListsScreen(
     val visibleLists = orderedLists.filter { it.name.contains(query, ignoreCase = true) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceDim,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -334,7 +334,7 @@ private fun AllListsScreen(
                     IconButton(onClick = { createBackup.launch("b-list-backup.json") }) { Icon(Icons.Rounded.Upload, "Backup & Restore") }
                     IconButton(onClick = { openBackup.launch(arrayOf("application/json", "text/*")) }) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceDim),
             )
         },
         floatingActionButton = {
@@ -374,7 +374,7 @@ private fun AllListsScreen(
                     label = "list drag elevation",
                 )
                 val containerColor by animateColorAsState(
-                    targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                    targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
                     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "list drag surface",
                 )
@@ -451,6 +451,7 @@ private fun AllListsScreen(
     if (creatingList) {
         AlertDialog(
             onDismissRequest = { creatingList = false; listName = ""; newListIcon = "folder" },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Create a list") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -492,7 +493,7 @@ private fun SmartCard(label: String, icon: androidx.compose.ui.graphics.vector.I
     Surface(
         modifier = modifier.height(104.dp).combinedClickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shadowElevation = 2.dp,
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -617,7 +618,7 @@ private fun TaskListDetailScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceDim,
         snackbarHost = { SwipeDismissibleSnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -695,7 +696,7 @@ private fun TaskListDetailScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceDim),
             )
         },
         floatingActionButton = {
@@ -766,7 +767,7 @@ private fun TaskListDetailScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 shadowElevation = 2.dp,
                             ) {
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -848,6 +849,7 @@ private fun TaskListDetailScreen(
     if (renamingList && currentList != null) {
         AlertDialog(
             onDismissRequest = { renamingList = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Rename list") },
             text = {
                 OutlinedTextField(
@@ -873,6 +875,7 @@ private fun TaskListDetailScreen(
     if (changingListIcon && currentList != null) {
         AlertDialog(
             onDismissRequest = { changingListIcon = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Change list icon") },
             text = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -901,6 +904,7 @@ private fun TaskListDetailScreen(
     if (confirmingListDelete && currentList != null) {
         AlertDialog(
             onDismissRequest = { confirmingListDelete = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Delete list?") },
             text = { Text("\"${currentList.name}\" and its tasks will be permanently deleted.") },
             confirmButton = {
@@ -979,39 +983,61 @@ private fun EntryBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).height(56.dp),
             shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 2.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = false,
-                maxLines = 5,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = {
-                    onSubmit()
-                    focusRequester.requestFocus()
-                    keyboard?.show()
-                }),
-                modifier = Modifier.focusRequester(focusRequester).padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth(),
-                decorationBox = { inner ->
-                    if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    inner()
-                },
-            )
+            Row(
+                modifier = Modifier.padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        enabled = enabled,
+                        singleLine = false,
+                        maxLines = 5,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            onSubmit()
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        }),
+                        modifier = Modifier.focusRequester(focusRequester).padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(),
+                        decorationBox = { inner ->
+                            if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            inner()
+                        },
+                    )
+                }
+                IconButton(onClick = onStarToggle, enabled = enabled) {
+                    Icon(
+                        if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        "Toggle star",
+                        tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                IconButton(onClick = onDateToggle, enabled = enabled) {
+                    Icon(
+                        Icons.Rounded.CalendarMonth,
+                        "Set due today",
+                        tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Rounded.Close, "Close entry", tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
         }
-        IconButton(onClick = onStarToggle, enabled = enabled) {
-            Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Toggle star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = onDateToggle, enabled = enabled) {
-            Icon(Icons.Rounded.CalendarMonth, "Set due today", tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close entry") }
     }
 }
 
@@ -1083,7 +1109,7 @@ private fun TaskRow(
         label = "task drag elevation",
     )
     val containerColor by animateColorAsState(
-        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "task drag surface",
     )
@@ -1191,19 +1217,43 @@ private fun TaskRow(
                             Text(
                                 capitalizeSentences(task.title),
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f) else MaterialTheme.colorScheme.onSurface,
+                                color = when {
+                                    selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    task.isCompleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .62f)
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
                                 textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                             )
                             if (source != null || task.dueDate != null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
-                                    source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
-                                    task.dueDate?.let { Text(dateLabel(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
+                                    source?.let {
+                                        Text(
+                                            it,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.secondary,
+                                        )
+                                    }
+                                    task.dueDate?.let {
+                                        Text(
+                                            dateLabel(it),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.tertiary,
+                                        )
+                                    }
                                 }
                             }
                         }
                         if (!selectionMode) {
                             IconButton(onClick = onStar) {
-                                Icon(if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Star task", tint = if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(
+                                    if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                    "Star task",
+                                    tint = when {
+                                        selected -> if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer
+                                        task.isStarred -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
                             }
                         } else if (selected) {
                             Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary)
@@ -1231,7 +1281,11 @@ private fun TaskDetailSheet(
     var due by remember(task.id) { mutableStateOf(task.dueDate) }
     var dateDialog by remember { mutableStateOf(false) }
     var listDialog by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, contentWindowInsets = { WindowInsets(0) }) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
         Column(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1281,13 +1335,16 @@ private fun TaskDetailSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove: (Long) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Move to list", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
             lists.forEach { list ->
                 Surface(
                     modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onMove(list.id) }),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(12.dp),
                     shadowElevation = 2.dp,
                 ) {
