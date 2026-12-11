@@ -112,6 +112,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -2581,11 +2582,18 @@ private fun ListIconPicker(selected: String, onSelect: (String) -> Unit) {
         listIconChoices.chunked(5).forEach { rowIcons ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 rowIcons.forEach { (name, label) ->
-                    IconButton(onClick = { onSelect(name) }, modifier = Modifier.weight(1f)) {
+                    val selectedIcon = selected == name
+                    IconButton(
+                        onClick = { onSelect(name) },
+                        modifier = Modifier.weight(1f),
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (selectedIcon) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            contentColor = if (selectedIcon) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    ) {
                         Icon(
                             listIcon(name),
                             label,
-                            tint = if (selected == name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
