@@ -1779,7 +1779,6 @@ private fun TaskRow(
                         .graphicsLayer { translationX = animatedDragOffset }
                         .combinedClickable(onClick = onClick)
                         .pointerInput(task.id, reorderable) {
-                        if (!reorderable) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (down.isConsumed) return@awaitEachGesture
@@ -1801,14 +1800,14 @@ private fun TaskRow(
                                     verticalMovement += delta.y
                                     if (abs(verticalMovement) > viewConfiguration.touchSlop) {
                                         moved = true
-                                        dragging = true
+                                        if (reorderable) dragging = true
                                     }
-                                    while (verticalMovement >= dragThreshold) {
+                                    while (reorderable && verticalMovement >= dragThreshold) {
                                         currentOnReorder(1)
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                         verticalMovement -= dragThreshold
                                     }
-                                    while (verticalMovement <= -dragThreshold) {
+                                    while (reorderable && verticalMovement <= -dragThreshold) {
                                         currentOnReorder(-1)
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                         verticalMovement += dragThreshold
@@ -1854,7 +1853,7 @@ private fun TaskRow(
                                 ),
                                 onTextLayout = { titleLayout = it },
                             )
-                            if (source != null || task.dueDate != null || task.isUpNext) {
+                            if (source != null || task.dueDate != null || task.isUpNext || !task.notes.isNullOrBlank()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
                                     if (task.isUpNext) {
                                         Text(
@@ -1875,6 +1874,14 @@ private fun TaskRow(
                                             dueDateLabel(it, task.hasDueTime),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.tertiary,
+                                        )
+                                    }
+                                    if (!task.notes.isNullOrBlank()) {
+                                        Icon(
+                                            painterResource(R.drawable.note_stack),
+                                            "Has notes",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }
