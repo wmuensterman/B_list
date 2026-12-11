@@ -670,7 +670,7 @@ private fun AllListsScreen(
     if (smartListSettingsOpen) {
         AlertDialog(
             onDismissRequest = { smartListSettingsOpen = false },
-            title = { Text("Smart lists") },
+            title = { Text("Smart list visibility") },
             text = {
                 Column {
                     smartListCards.forEach { card ->
@@ -708,21 +708,18 @@ private fun AllListsScreen(
                                     label = "Never",
                                     onCheckedChange = { checked -> if (checked) setVisibility("never") },
                                     weight = 1f,
-                                    icon = { Text("Never") },
                                 )
                                 toggleableItem(
                                     checked = visibility == "if_not_empty",
-                                    label = "Show if not empty",
+                                    label = "Not empty",
                                     onCheckedChange = { checked -> if (checked) setVisibility("if_not_empty") },
                                     weight = 1f,
-                                    icon = { Text("Show if not empty") },
                                 )
                                 toggleableItem(
                                     checked = visibility == "always",
                                     label = "Always",
                                     onCheckedChange = { checked -> if (checked) setVisibility("always") },
                                     weight = 1f,
-                                    icon = { Text("Always") },
                                 )
                             }
                         }
@@ -962,15 +959,6 @@ private fun TaskListDetailScreen(
                     if (isSelection) {
                         TopBarIconButton(
                             onClick = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet()
-                            },
-                            tooltip = "Select all or clear",
-                        ) {
-                            Icon(painterResource(R.drawable.select_all), "Select all or clear")
-                        }
-                        TopBarIconButton(
-                            onClick = {
                                 scope.launch {
                                     val upNext = selectedIds.any { id -> tasks.firstOrNull { it.id == id }?.isUpNext == false }
                                     selectedIds.forEach { id ->
@@ -989,32 +977,68 @@ private fun TaskListDetailScreen(
                             },
                             tooltip = "Star selected tasks",
                         ) { Icon(Icons.Rounded.Star, "Star selected tasks") }
-                        TopBarIconButton(
-                            onClick = { bulkDateDialog = true },
-                            tooltip = "Set due date for selected tasks",
-                        ) { Icon(Icons.Rounded.CalendarMonth, "Set due date for selected tasks") }
-                        TopBarIconButton(
-                            onClick = { moveTaskIds = selectedIds.toList() },
-                            tooltip = "Move selected tasks",
-                        ) { Icon(painterResource(R.drawable.move_item), "Move selected tasks") }
-                        TopBarIconButton(
-                            onClick = {
-                                val ids = selectedIds.toList()
-                                scope.launch {
-                                    model.dao.setDeletedAt(ids, System.currentTimeMillis())
-                                    ids.forEach { ReminderScheduler.cancel(context, it) }
-                                    selectedIds = emptySet()
-                                    pendingUndo = PendingUndo(ids)
-                                    val result = snackbar.showSnackbar(
-                                        "Tasks deleted",
-                                        "Undo",
-                                        duration = SnackbarDuration.Long,
-                                    )
-                                    if (result != SnackbarResult.ActionPerformed) pendingUndo = null
-                                }
-                            },
-                            tooltip = "Delete selected tasks",
-                        ) { Icon(Icons.Rounded.Delete, "Delete selected tasks") }
+                        Box {
+                            TopBarIconButton(
+                                onClick = { listMenuExpanded = true },
+                                tooltip = "Selected task actions",
+                            ) { Icon(Icons.Rounded.MoreVert, "Selected task actions") }
+                            DropdownMenu(
+                                expanded = listMenuExpanded,
+                                onDismissRequest = { listMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(painterResource(R.drawable.select_all), null) },
+                                    text = { Text(if (selectedIds.size == tasks.size) "Clear selection" else "Select all") },
+                                    onClick = {
+                                        listMenuExpanded = false
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
+                                    text = { Text("Set due date") },
+                                    onClick = {
+                                        listMenuExpanded = false
+                                        bulkDateDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(painterResource(R.drawable.move_item), null) },
+                                    text = { Text("Move") },
+                                    onClick = {
+                                        listMenuExpanded = false
+                                        moveTaskIds = selectedIds.toList()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    },
+                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        listMenuExpanded = false
+                                        val ids = selectedIds.toList()
+                                        scope.launch {
+                                            model.dao.setDeletedAt(ids, System.currentTimeMillis())
+                                            ids.forEach { ReminderScheduler.cancel(context, it) }
+                                            selectedIds = emptySet()
+                                            pendingUndo = PendingUndo(ids)
+                                            val result = snackbar.showSnackbar(
+                                                "Tasks deleted",
+                                                "Undo",
+                                                duration = SnackbarDuration.Long,
+                                            )
+                                            if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     } else {
                         Box {
                             TopBarIconButton(
