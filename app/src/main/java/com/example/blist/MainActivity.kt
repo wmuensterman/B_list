@@ -101,7 +101,7 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -116,7 +116,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -668,11 +667,19 @@ private fun AllListsScreen(
         )
     }
     if (smartListSettingsOpen) {
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { smartListSettingsOpen = false },
-            title = { Text("Smart list visibility") },
-            text = {
-                Column {
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Smart list visibility", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { smartListSettingsOpen = false }) { Text("Done") }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     smartListCards.forEach { card ->
                         val visibility = when {
                             card.key !in visibleSmartLists -> "never"
@@ -699,37 +706,53 @@ private fun AllListsScreen(
                         }
                         Column {
                             Text(card.label, style = MaterialTheme.typography.titleSmall)
-                            ButtonGroup(
-                                overflowIndicator = {},
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                toggleableItem(
-                                    checked = visibility == "never",
-                                    label = "Never",
-                                    onCheckedChange = { checked -> if (checked) setVisibility("never") },
-                                    weight = 1f,
-                                )
-                                toggleableItem(
-                                    checked = visibility == "if_not_empty",
-                                    label = "Not empty",
-                                    onCheckedChange = { checked -> if (checked) setVisibility("if_not_empty") },
-                                    weight = 1f,
-                                )
-                                toggleableItem(
-                                    checked = visibility == "always",
-                                    label = "Always",
-                                    onCheckedChange = { checked -> if (checked) setVisibility("always") },
-                                    weight = 1f,
-                                )
-                            }
+                            ConnectedToggleButtonGroup(
+                                selected = visibility,
+                                options = listOf(
+                                    Triple("never", "Never", null),
+                                    Triple("if_not_empty", "Not empty", null),
+                                    Triple("always", "Always", null),
+                                ),
+                                onSelect = ::setVisibility,
+                            )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { smartListSettingsOpen = false }) { Text("Done") }
-            },
-        )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConnectedToggleButtonGroup(
+    selected: String,
+    options: List<Triple<String, String, ImageVector?>>,
+    onSelect: (String) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEachIndexed { index, (value, label, icon) ->
+            val shapes = when (index) {
+                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }
+            ToggleButton(
+                checked = selected == value,
+                onCheckedChange = { checked -> if (checked) onSelect(value) },
+                modifier = Modifier.weight(1f),
+                shapes = shapes,
+            ) {
+                if (icon != null) {
+                    Icon(icon, null)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(label)
+            }
+        }
     }
 }
 
@@ -1471,51 +1494,51 @@ private fun TaskListDetailScreen(
         )
     }
     if (viewOptionsDialog) {
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { viewOptionsDialog = false },
-            title = { Text("Group and sort tasks") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Group by", style = MaterialTheme.typography.titleSmall)
-                    listOf(
-                        "none" to "None",
-                        "due_date" to if (smartView == "scheduled") "Date" else "Due date",
-                        "starred" to "Star",
-                        "up_next" to "Up Next",
-                    ).let { options ->
-                        if (smartView == "all") options + ("list" to "List") else options
-                    }.forEach { (value, label) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(
-                                selected = taskGrouping == value,
-                                onClick = {
-                                    taskGrouping = value
-                                    taskViewPreferences.edit().putString(groupingPreferenceKey, value).apply()
-                                },
-                            )
-                            Text(label)
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text("Sort by", style = MaterialTheme.typography.titleSmall)
-                    listOf("manual" to "Manual order", "due_date" to "Due date", "title" to "Title (A–Z)").forEach { (value, label) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(
-                                selected = taskSorting == value,
-                                onClick = {
-                                    taskSorting = value
-                                    taskViewPreferences.edit().putString(sortingPreferenceKey, value).apply()
-                                },
-                            )
-                            Text(label)
-                        }
-                    }
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Group and sort tasks", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { viewOptionsDialog = false }) { Text("Done") }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { viewOptionsDialog = false }) { Text("Done") }
-            },
-        )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Group By", style = MaterialTheme.typography.titleSmall)
+                    ConnectedToggleButtonGroup(
+                        selected = taskGrouping,
+                        options = listOf(
+                            Triple("none", "None", null),
+                            Triple("up_next", "Up Next", null),
+                            Triple("starred", "Star", null),
+                            Triple("due_date", "Due", null),
+                        ),
+                        onSelect = {
+                            taskGrouping = it
+                            taskViewPreferences.edit().putString(groupingPreferenceKey, it).apply()
+                        },
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Sort By", style = MaterialTheme.typography.titleSmall)
+                    ConnectedToggleButtonGroup(
+                        selected = taskSorting,
+                        options = listOf(
+                            Triple("manual", "Manual", null),
+                            Triple("due_date", "Due", null),
+                            Triple("title", "A-Z", null),
+                        ),
+                        onSelect = {
+                            taskSorting = it
+                            taskViewPreferences.edit().putString(sortingPreferenceKey, it).apply()
+                        },
+                    )
+                }
+            }
+        }
     }
     editing?.let { task ->
         TaskDetailSheet(
@@ -2562,7 +2585,7 @@ private fun ListIconPicker(selected: String, onSelect: (String) -> Unit) {
                         Icon(
                             listIcon(name),
                             label,
-                            tint = if (selected == name) listTint(name) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (selected == name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
