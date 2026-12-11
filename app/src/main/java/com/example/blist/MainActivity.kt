@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.House
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
@@ -99,7 +100,8 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -173,6 +175,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
+import java.time.LocalDate
+import java.time.ZoneId
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -346,7 +350,7 @@ private fun BListApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun AllListsScreen(
     model: TaskViewModel,
@@ -451,23 +455,23 @@ private fun AllListsScreen(
     val completedCount by model.dao.observeCompletedCount().collectAsState(initial = 0)
     val allCount by model.dao.observeAllActiveCount().collectAsState(initial = 0)
     val smartListCards = listOf(
+        SmartListCard("up_next", "Up Next", Icons.Rounded.PlayArrow, upNextCount) {
+            onOpenList(-1, "up_next")
+        },
         SmartListCard("inbox", "Inbox", Icons.Rounded.Inbox, inboxCount) {
             inbox?.let { onOpenList(it.id, SMART_LIST) }
         },
         SmartListCard("star", "Star", Icons.Rounded.Star, starredCount) {
             onOpenList(-1, "starred")
         },
-        SmartListCard("up_next", "Up Next", Icons.Rounded.PlayArrow, upNextCount) {
-            onOpenList(-1, "up_next")
-        },
         SmartListCard("scheduled", "Scheduled", Icons.Rounded.CalendarMonth, scheduledCount) {
             onOpenList(-1, "scheduled")
         },
-        SmartListCard("completed", "Completed", Icons.Rounded.CheckCircle, completedCount) {
-            onOpenList(-1, "completed")
-        },
         SmartListCard("all", "All", Icons.AutoMirrored.Rounded.List, allCount) {
             onOpenList(-1, "all")
+        },
+        SmartListCard("completed", "Completed", Icons.Rounded.CheckCircle, completedCount) {
+            onOpenList(-1, "completed")
         },
     )
     var visibleSmartLists by remember(smartListPreferences) {
@@ -481,6 +485,14 @@ private fun AllListsScreen(
                     }
                     smartListPreferences.getBoolean("show_${it.key}", legacyToday)
                 }
+                .map { it.key }
+                .toSet(),
+        )
+    }
+    var showIfNotEmptySmartLists by remember(smartListPreferences) {
+        mutableStateOf(
+            smartListCards
+                .filter { smartListPreferences.getBoolean("show_if_not_empty_${it.key}", false) }
                 .map { it.key }
                 .toSet(),
         )
@@ -533,20 +545,15 @@ private fun AllListsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (visibleSmartLists.isNotEmpty()) {
+            val displayedSmartLists = smartListCards.filter {
+                it.key in visibleSmartLists && (it.key !in showIfNotEmptySmartLists || it.count > 0)
+            }
+            if (displayedSmartLists.isNotEmpty()) {
                 item(key = "smart-views") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        smartListCards
-                            .filter { it.key in visibleSmartLists }
-                            .chunked(2)
-                            .forEach { row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    row.forEach { card ->
-                                        SmartCard(card.label, card.icon, card.count, Modifier.weight(1f), card.onClick)
-                                    }
-                                    repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
-                                }
-                            }
+                        displayedSmartLists.forEach { card ->
+                            SmartCard(card.label, card.icon, card.count, Modifier.fillMaxWidth(), card.onClick)
+                        }
                     }
                 }
             }
@@ -667,22 +674,57 @@ private fun AllListsScreen(
             text = {
                 Column {
                     smartListCards.forEach { card ->
-                        val visible = card.key in visibleSmartLists
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = visible,
-                                onCheckedChange = { checked ->
-                                    visibleSmartLists = if (checked) {
-                                        visibleSmartLists + card.key
-                                    } else {
-                                        visibleSmartLists - card.key
-                                    }
-                                    smartListPreferences.edit()
-                                        .putBoolean("show_${card.key}", checked)
-                                        .apply()
-                                },
-                            )
-                            Text(card.label)
+                        val visibility = when {
+                            card.key !in visibleSmartLists -> "never"
+                            card.key in showIfNotEmptySmartLists -> "if_not_empty"
+                            else -> "always"
+                        }
+                        fun setVisibility(next: String) {
+                            val visible = next != "never"
+                            val showIfNotEmpty = next == "if_not_empty"
+                            visibleSmartLists = if (visible) {
+                                visibleSmartLists + card.key
+                            } else {
+                                visibleSmartLists - card.key
+                            }
+                            showIfNotEmptySmartLists = if (showIfNotEmpty) {
+                                showIfNotEmptySmartLists + card.key
+                            } else {
+                                showIfNotEmptySmartLists - card.key
+                            }
+                            smartListPreferences.edit()
+                                .putBoolean("show_${card.key}", visible)
+                                .putBoolean("show_if_not_empty_${card.key}", showIfNotEmpty)
+                                .apply()
+                        }
+                        Column {
+                            Text(card.label, style = MaterialTheme.typography.titleSmall)
+                            ButtonGroup(
+                                overflowIndicator = {},
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                toggleableItem(
+                                    checked = visibility == "never",
+                                    label = "Never",
+                                    onCheckedChange = { checked -> if (checked) setVisibility("never") },
+                                    weight = 1f,
+                                    icon = { Text("Never") },
+                                )
+                                toggleableItem(
+                                    checked = visibility == "if_not_empty",
+                                    label = "Show if not empty",
+                                    onCheckedChange = { checked -> if (checked) setVisibility("if_not_empty") },
+                                    weight = 1f,
+                                    icon = { Text("Show if not empty") },
+                                )
+                                toggleableItem(
+                                    checked = visibility == "always",
+                                    label = "Always",
+                                    onCheckedChange = { checked -> if (checked) setVisibility("always") },
+                                    weight = 1f,
+                                    icon = { Text("Always") },
+                                )
+                            }
                         }
                     }
                 }
@@ -697,16 +739,15 @@ private fun AllListsScreen(
 @Composable
 private fun SmartCard(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
-        modifier = modifier.height(104.dp).combinedClickable(onClick = onClick),
+        modifier = modifier.combinedClickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                CountBadge(count)
-            }
+            Spacer(Modifier.width(12.dp))
+            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            CountBadge(count)
         }
     }
 }
@@ -758,6 +799,7 @@ private fun TaskListDetailScreen(
     val canManageList = smartView == SMART_LIST && currentList != null && !currentList.isInbox
     val taskFlow = remember(realListId, smartView) { model.tasks(realListId, smartView) }
     val tasks by taskFlow.collectAsState(initial = emptyList())
+    val allTasks by remember(model.dao) { model.dao.observeAllTasks() }.collectAsState(initial = emptyList())
     val title = when (smartView) {
         "starred" -> "Star"
         "up_next" -> "Up Next"
@@ -769,6 +811,7 @@ private fun TaskListDetailScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var entryVisible by rememberSaveable { mutableStateOf(false) }
     var preStar by rememberSaveable { mutableStateOf(smartView == "starred") }
+    var preUpNext by rememberSaveable { mutableStateOf(smartView == "up_next") }
     var preDate by rememberSaveable { mutableStateOf(smartView == "scheduled") }
     var entryDueDate by rememberSaveable { mutableStateOf<Long?>(null) }
     var dateDialog by remember { mutableStateOf(false) }
@@ -786,6 +829,7 @@ private fun TaskListDetailScreen(
     var renamingList by remember { mutableStateOf(false) }
     var changingListIcon by remember { mutableStateOf(false) }
     var confirmingListDelete by remember { mutableStateOf(false) }
+    var suggestionsOpen by remember { mutableStateOf(false) }
     var editedListName by remember { mutableStateOf("") }
     var editedListIcon by remember { mutableStateOf("folder") }
     val isSelection = selectedIds.isNotEmpty()
@@ -799,6 +843,26 @@ private fun TaskListDetailScreen(
     }
     val sortedCompleted = remember(completed, taskSorting) {
         sortTaskItems(completed, taskSorting)
+    }
+    val suggestionTasks = remember(allTasks, todayStart) {
+        val recentTaskCutoff = LocalDate.now().minusDays(1)
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        allTasks
+            .filterNot { it.isUpNext }
+            .sortedWith(
+                compareBy<TaskItem> {
+                    when {
+                        it.dueDate != null && DueDateTime.dateOnlyMillis(it.dueDate, it.hasDueTime) == todayStart -> 0
+                        it.isStarred -> 1
+                        it.createdAt >= recentTaskCutoff -> 2
+                        it.dueDate != null -> 3
+                        else -> 4
+                    }
+                }.thenBy { it.dueDate ?: Long.MAX_VALUE }
+                    .thenByDescending { it.createdAt },
+            )
     }
 
     fun restorePendingUndo() {
@@ -835,7 +899,7 @@ private fun TaskListDetailScreen(
                     isStarred = preStar || smartView == "starred",
                     dueDate = due,
                     hasDueTime = due != null,
-                    isUpNext = smartView == "up_next",
+                    isUpNext = preUpNext || smartView == "up_next",
                 )
                 val id = model.dao.insertAtTop(task)
                 if (due != null && !ReminderScheduler.schedule(context, task.copy(id = id))) {
@@ -848,6 +912,7 @@ private fun TaskListDetailScreen(
             listState.animateScrollToItem(0)
             input = ""
             preStar = smartView == "starred"
+            preUpNext = smartView == "up_next"
             preDate = smartView == "scheduled"
             entryDueDate = null
             keyboard?.show()
@@ -904,6 +969,17 @@ private fun TaskListDetailScreen(
                         ) {
                             Icon(painterResource(R.drawable.select_all), "Select all or clear")
                         }
+                        TopBarIconButton(
+                            onClick = {
+                                scope.launch {
+                                    val upNext = selectedIds.any { id -> tasks.firstOrNull { it.id == id }?.isUpNext == false }
+                                    selectedIds.forEach { id ->
+                                        model.dao.setUpNext(id, upNext)
+                                    }
+                                }
+                            },
+                            tooltip = "Set selected tasks Up Next",
+                        ) { Icon(Icons.Rounded.PlayArrow, "Set selected tasks Up Next") }
                         TopBarIconButton(
                             onClick = {
                                 scope.launch {
@@ -1161,6 +1237,14 @@ private fun TaskListDetailScreen(
                     }
                 }
             }
+            if (smartView == "up_next" && !entryVisible && !isSelection) {
+                ExtendedFloatingActionButton(
+                    onClick = { suggestionsOpen = true },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                    icon = { Icon(Icons.Rounded.Lightbulb, null) },
+                    text = { Text("Suggestions") },
+                )
+            }
             if (entryVisible && !isSelection && smartView != "completed") {
                 EntryBar(
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -1174,6 +1258,8 @@ private fun TaskListDetailScreen(
                     },
                     starred = preStar,
                     onStarToggle = { preStar = !preStar },
+                    upNext = preUpNext,
+                    onUpNextToggle = { preUpNext = !preUpNext },
                     dated = preDate || entryDueDate != null,
                     onDateToggle = {
                         if (preDate || entryDueDate != null) {
@@ -1437,6 +1523,56 @@ private fun TaskListDetailScreen(
                     editing = null
                 }
             },
+            onDelete = {
+                scope.launch {
+                    model.dao.setDeletedAt(task.id, System.currentTimeMillis())
+                    ReminderScheduler.cancel(context, task.id)
+                    editing = null
+                    pendingUndo = PendingUndo(listOf(task.id))
+                    val result = snackbar.showSnackbar(
+                        "Task deleted",
+                        "Undo",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                }
+            },
+        )
+    }
+    if (suggestionsOpen) {
+        SuggestionsSheet(
+            tasks = suggestionTasks,
+            lists = lists,
+            onDismiss = { suggestionsOpen = false },
+            onEdit = { task ->
+                suggestionsOpen = false
+                editing = task
+            },
+            onAddUpNext = { task ->
+                scope.launch {
+                    model.dao.setUpNext(task.id, true)
+                    ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                }
+            },
+            onComplete = { task ->
+                scope.launch {
+                    model.dao.setCompleted(task.id, !task.isCompleted)
+                    ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                }
+            },
+            onDelete = { task ->
+                scope.launch {
+                    model.dao.setDeletedAt(task.id, System.currentTimeMillis())
+                    ReminderScheduler.cancel(context, task.id)
+                    pendingUndo = PendingUndo(listOf(task.id))
+                    val result = snackbar.showSnackbar(
+                        "Task deleted",
+                        "Undo",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                }
+            },
         )
     }
     moveTaskIds?.let { ids ->
@@ -1555,6 +1691,8 @@ private fun EntryBar(
     onValueChange: (String) -> Unit,
     starred: Boolean,
     onStarToggle: () -> Unit,
+    upNext: Boolean,
+    onUpNextToggle: () -> Unit,
     dated: Boolean,
     onDateToggle: () -> Unit,
     onSubmit: () -> Unit,
@@ -1606,6 +1744,13 @@ private fun EntryBar(
                             if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             inner()
                         },
+                    )
+                }
+                IconButton(onClick = onUpNextToggle, enabled = enabled) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        "Toggle Up Next",
+                        tint = if (upNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 IconButton(onClick = onStarToggle, enabled = enabled) {
@@ -1667,6 +1812,7 @@ private fun TaskRow(
     onUpNext: () -> Unit,
     onComplete: () -> Unit,
     onDelete: () -> Unit,
+    onAddUpNext: (() -> Unit)? = null,
     onReorder: (Int) -> Unit,
     reorderable: Boolean = true,
 ) {
@@ -1888,22 +2034,88 @@ private fun TaskRow(
                             }
                         }
                         if (!selectionMode) {
-                            IconButton(onClick = onStar) {
-                                Icon(
-                                    if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                    "Star task",
-                                    tint = when {
-                                        selected -> if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer
-                                        task.isStarred -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
+                            if (onAddUpNext != null) {
+                                IconButton(onClick = onAddUpNext) {
+                                    Icon(Icons.Rounded.Add, "Add to Up Next")
+                                }
+                            } else {
+                                IconButton(onClick = onStar) {
+                                    Icon(
+                                        if (task.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                        "Star task",
+                                        tint = when {
+                                            selected -> if (task.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer
+                                            task.isStarred -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
                             }
                         } else if (selected) {
                             Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun SuggestionsSheet(
+    tasks: List<TaskItem>,
+    lists: List<TaskList>,
+    onDismiss: () -> Unit,
+    onEdit: (TaskItem) -> Unit,
+    onAddUpNext: (TaskItem) -> Unit,
+    onComplete: (TaskItem) -> Unit,
+    onDelete: (TaskItem) -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+            Text(
+                "Suggestions",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            )
+            if (tasks.isEmpty()) {
+                Text(
+                    "No suggestions available.",
+                    modifier = Modifier.padding(8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                ) {
+                    items(tasks, key = { it.id }) { task ->
+                        TaskRow(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                            ),
+                            task = task,
+                            source = lists.firstOrNull { it.id == task.listId }?.name,
+                            selected = false,
+                            selectionMode = false,
+                            onClick = { onEdit(task) },
+                            onLongClick = {},
+                            onStar = {},
+                            onUpNext = { onAddUpNext(task) },
+                            onComplete = { onComplete(task) },
+                            onDelete = { onDelete(task) },
+                            onAddUpNext = { onAddUpNext(task) },
+                            onReorder = {},
+                            reorderable = false,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1917,6 +2129,7 @@ private fun TaskDetailSheet(
     onDismiss: () -> Unit,
     onSave: (String, String?, Boolean, Boolean, Long?, Boolean, Boolean) -> Unit,
     onMove: (Long, String, String?, Boolean, Boolean, Long?, Boolean, Boolean) -> Unit,
+    onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
     var title by remember(task.id) { mutableStateOf(capitalizeSentences(task.title)) }
@@ -2075,6 +2288,14 @@ private fun TaskDetailSheet(
                     due = DueDateTime.dateOnlyMillis(due!!, hasTime = true)
                     dueHasTime = false
                 }) { Text("Remove time") }
+            }
+            TextButton(
+                onClick = onDelete,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) {
+                Icon(Icons.Rounded.Delete, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Delete")
             }
             Spacer(Modifier.height(8.dp))
         }
