@@ -28,6 +28,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -163,7 +164,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -543,30 +546,38 @@ private fun AllListsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val displayedSmartLists = smartListCards.filter {
                 it.key in visibleSmartLists && (it.key !in showIfNotEmptySmartLists || it.count > 0)
             }
             if (displayedSmartLists.isNotEmpty()) {
                 item(key = "smart-views") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         displayedSmartLists.forEach { card ->
-                            SmartCard(card.label, card.icon, card.count, Modifier.fillMaxWidth(), card.onClick)
+                            SmartListRow(card.label, card.icon, card.count, Modifier.fillMaxWidth(), card.onClick)
                         }
                     }
                 }
             }
-            item(key = "my-lists-header") { Text("My Lists", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 2.dp)) }
+            item(key = "my-lists-divider") {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                )
+            }
             items(visibleLists, key = { list -> "list-${list.id}" }) { list ->
                 val count by model.dao.observeActiveCount(list.id).collectAsState(initial = 0)
                 var dragging by remember(list.id) { mutableStateOf(false) }
                 val containerColor by animateColorAsState(
-                    targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+                    targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
                     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "list drag surface",
                 )
-                Surface(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
@@ -574,6 +585,8 @@ private fun AllListsScreen(
                             placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                             fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                         )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(containerColor)
                         .combinedClickable(onClick = { onOpenList(list.id, SMART_LIST) })
                         .pointerInput(list.id) {
                             awaitEachGesture {
@@ -621,14 +634,15 @@ private fun AllListsScreen(
                                     dragging = false
                                 }
                             }
-                        },
-                    shape = RoundedCornerShape(12.dp),
-                    color = containerColor,
+                        }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
+                    Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
+                    Spacer(Modifier.width(12.dp))
+                    Text(list.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (count > 0) {
                         Spacer(Modifier.width(12.dp))
-                        Text(list.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         CountBadge(count)
                     }
                 }
@@ -758,16 +772,18 @@ private fun ConnectedToggleButtonGroup(
 }
 
 @Composable
-private fun SmartCard(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier.combinedClickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+private fun SmartListRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier = modifier
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        if (count > 0) {
             Spacer(Modifier.width(12.dp))
-            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             CountBadge(count)
         }
     }
@@ -1304,10 +1320,6 @@ private fun TaskListDetailScreen(
                             insertLines(lines.dropLast(1).joinToString("\n"))
                         } else input = value
                     },
-                    starred = preStar,
-                    onStarToggle = { preStar = !preStar },
-                    upNext = preUpNext,
-                    onUpNextToggle = { preUpNext = !preUpNext },
                     dated = preDate || entryDueDate != null,
                     onDateToggle = {
                         if (preDate || entryDueDate != null) {
@@ -1317,8 +1329,10 @@ private fun TaskListDetailScreen(
                     },
                     onSubmit = { insertLines(input) },
                     onClose = {
-                        entryVisible = false
-                        keyboard?.hide()
+                        if (!dateDialog && !entryTimeDialog) {
+                            entryVisible = false
+                            keyboard?.hide()
+                        }
                     },
                     enabled = !isSelection && realListId != null,
                 )
@@ -1737,10 +1751,6 @@ private fun EntryBar(
     modifier: Modifier = Modifier,
     value: String,
     onValueChange: (String) -> Unit,
-    starred: Boolean,
-    onStarToggle: () -> Unit,
-    upNext: Boolean,
-    onUpNextToggle: () -> Unit,
     dated: Boolean,
     onDateToggle: () -> Unit,
     onSubmit: () -> Unit,
@@ -1749,12 +1759,25 @@ private fun EntryBar(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    var hadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
         keyboard?.show()
     }
     Row(
-        modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp).padding(top = 2.dp),
+        modifier
+            .fillMaxWidth()
+            .imePadding()
+            .padding(horizontal = 12.dp)
+            .padding(top = 2.dp)
+            .onFocusChanged { focusState ->
+                if (focusState.hasFocus) {
+                    hadFocus = true
+                } else if (hadFocus) {
+                    onClose()
+                }
+            }
+            .focusGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
@@ -1794,29 +1817,12 @@ private fun EntryBar(
                         },
                     )
                 }
-                IconButton(onClick = onUpNextToggle, enabled = enabled) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        "Toggle Up Next",
-                        tint = if (upNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                IconButton(onClick = onStarToggle, enabled = enabled) {
-                    Icon(
-                        if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        "Toggle star",
-                        tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
                 IconButton(onClick = onDateToggle, enabled = enabled) {
                     Icon(
                         Icons.Rounded.CalendarMonth,
                         "Set due today",
                         tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                     )
-                }
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.Close, "Close entry", tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
@@ -2281,8 +2287,7 @@ private fun TaskDetailSheet(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Task details", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { requestSave(task.isCompleted) }) { Text("Save") }
             }
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
@@ -2303,7 +2308,7 @@ private fun TaskDetailSheet(
                     Icon(
                         if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         null,
-                        tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (starred) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("Star")
@@ -2315,7 +2320,7 @@ private fun TaskDetailSheet(
                     Icon(
                         Icons.Rounded.PlayArrow,
                         null,
-                        tint = if (upNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (upNext) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("Up Next")
