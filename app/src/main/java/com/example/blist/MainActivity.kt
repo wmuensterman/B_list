@@ -164,7 +164,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.SpanStyle
@@ -1776,8 +1775,7 @@ private fun EntryBar(
                 } else if (hadFocus) {
                     onClose()
                 }
-            }
-            .focusGroup(),
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
