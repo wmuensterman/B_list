@@ -23,6 +23,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          api-level: 36
+          ndk: none
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
