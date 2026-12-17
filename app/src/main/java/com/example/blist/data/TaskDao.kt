@@ -187,6 +187,12 @@ interface TaskDao {
     @Query("DELETE FROM task_lists WHERE id = :id AND isInbox = 0")
     suspend fun deleteList(id: Long)
 
+    @Query("DELETE FROM task_items WHERE id = :id")
+    suspend fun hardDeleteTask(id: Long): Int
+
+    @Query("DELETE FROM task_items WHERE id IN (:ids)")
+    suspend fun hardDeleteTasks(ids: List<Long>): Int
+
     @Transaction
     suspend fun replaceBackup(lists: List<TaskList>, tasks: List<TaskItem>) {
         clearTasks()

@@ -192,6 +192,7 @@ import com.example.blist.data.TaskViewModel
 import com.example.blist.data.DueDateTime
 import com.example.blist.reminders.ReminderScheduler
 import com.example.blist.ui.BListTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -914,6 +915,13 @@ private fun TaskListDetailScreen(
         }
     }
 
+    private fun scheduleHardDelete(ids: List<Long>) {
+        scope.launch {
+            delay(5000)
+            model.dao.hardDeleteTasks(ids)
+        }
+    }
+
     fun insertLines(raw: String) {
         val lines = raw.split('\n').map(String::trim).filter(String::isNotEmpty)
         if (lines.isEmpty()) return
@@ -1073,7 +1081,10 @@ private fun TaskListDetailScreen(
                                                 "Undo",
                                                 duration = SnackbarDuration.Long,
                                             )
-                                            if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                                            if (result != SnackbarResult.ActionPerformed) {
+                                                pendingUndo = null
+                                                scheduleHardDelete(ids)
+                                            }
                                         }
                                     },
                                 )
@@ -1223,7 +1234,10 @@ private fun TaskListDetailScreen(
                                             "Undo",
                                             duration = SnackbarDuration.Long,
                                         )
-                                        if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                                        if (result != SnackbarResult.ActionPerformed) {
+                                            pendingUndo = null
+                                            scheduleHardDelete(listOf(task.id))
+                                        }
                                     }
                                 },
                                 onReorder = { direction ->
@@ -1302,7 +1316,10 @@ private fun TaskListDetailScreen(
                                             "Undo",
                                             duration = SnackbarDuration.Long,
                                         )
-                                        if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                                        if (result != SnackbarResult.ActionPerformed) {
+                                            pendingUndo = null
+                                            scheduleHardDelete(listOf(task.id))
+                                        }
                                     }
                                 },
                                 onReorder = {},
@@ -1624,7 +1641,10 @@ private fun TaskListDetailScreen(
                         "Undo",
                         duration = SnackbarDuration.Long,
                     )
-                    if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                    if (result != SnackbarResult.ActionPerformed) {
+                        pendingUndo = null
+                        scheduleHardDelete(listOf(task.id))
+                    }
                 }
             },
         )
@@ -1660,7 +1680,10 @@ private fun TaskListDetailScreen(
                         "Undo",
                         duration = SnackbarDuration.Long,
                     )
-                    if (result != SnackbarResult.ActionPerformed) pendingUndo = null
+                    if (result != SnackbarResult.ActionPerformed) {
+                        pendingUndo = null
+                        scheduleHardDelete(listOf(task.id))
+                    }
                 }
             },
         )
