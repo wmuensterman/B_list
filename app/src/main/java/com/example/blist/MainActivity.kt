@@ -382,7 +382,7 @@ private fun AllListsScreen(
         if (uri != null) scope.launch {
             try {
                 val dbLists = model.dao.getLists()
-                val tasks = model.dao.getAllTasksIncludingCompleted()
+                val tasks = model.dao.getAllActiveTasks()
                 val json = JSONObject().put("version", 3)
                 json.put("lists", JSONArray().apply {
                     dbLists.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("iconName", it.iconName).put("sortOrder", it.sortOrder).put("isInbox", it.isInbox)) }
@@ -391,7 +391,7 @@ private fun AllListsScreen(
                     tasks.forEach {
                         put(JSONObject().put("id", it.id).put("listId", it.listId).put("title", it.title).put("notes", it.notes)
                             .put("isCompleted", it.isCompleted).put("isStarred", it.isStarred).put("dueDate", it.dueDate)
-                            .put("sortOrder", it.sortOrder).put("createdAt", it.createdAt).put("deletedAt", it.deletedAt)
+                            .put("sortOrder", it.sortOrder).put("createdAt", it.createdAt)
                             .put("hasDueTime", it.hasDueTime).put("isUpNext", it.isUpNext))
                     }
                 })
