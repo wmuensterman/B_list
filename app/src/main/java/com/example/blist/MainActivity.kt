@@ -507,7 +507,11 @@ private fun AllListsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { 
+            Box(modifier = Modifier.padding(16.dp)) {
+                SnackbarHost(snackbar)
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -967,18 +971,20 @@ private fun TaskListDetailScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = {
-            SnackbarHost(snackbar) { data ->
-                Snackbar(
-                    action = data.visuals.actionLabel?.let { label ->
-                        {
-                            TextButton(onClick = {
-                                restorePendingUndo()
-                                data.performAction()
-                            }) { Text(label) }
-                        }
-                    },
-                    content = { Text(data.visuals.message) },
-                )
+            Box(modifier = Modifier.padding(16.dp)) {
+                SnackbarHost(snackbar) { data ->
+                    Snackbar(
+                        action = data.visuals.actionLabel?.let { label ->
+                            {
+                                TextButton(onClick = {
+                                    restorePendingUndo()
+                                    data.performAction()
+                                }) { Text(label) }
+                            }
+                        },
+                        content = { Text(data.visuals.message) },
+                    )
+                }
             }
         },
         topBar = {
