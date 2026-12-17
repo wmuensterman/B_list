@@ -375,6 +375,7 @@ private fun AllListsScreen(
         }
     }
     var creatingList by remember { mutableStateOf(false) }
+    var homeMenuExpanded by remember { mutableStateOf(false) }
     var listName by remember { mutableStateOf("") }
     var newListIcon by remember { mutableStateOf("folder") }
     var searchOpen by remember { mutableStateOf(false) }
@@ -528,14 +529,33 @@ private fun AllListsScreen(
                         onClick = { smartListSettingsOpen = true },
                         tooltip = "Smart list settings",
                     ) { Icon(Icons.Rounded.Tune, "Smart list settings") }
-                    TopBarIconButton(
-                        onClick = { createBackup.launch("b-list-backup.json") },
-                        tooltip = "Back up lists",
-                    ) { Icon(Icons.Rounded.Upload, "Back up lists") }
-                    TopBarIconButton(
-                        onClick = { openBackup.launch(arrayOf("application/json", "text/*")) },
-                        tooltip = "Restore backup",
-                    ) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
+                    Box {
+                        TopBarIconButton(
+                            onClick = { homeMenuExpanded = true },
+                            tooltip = "More options",
+                        ) { Icon(Icons.Rounded.MoreVert, "More options") }
+                        DropdownMenu(
+                            expanded = homeMenuExpanded,
+                            onDismissRequest = { homeMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.Upload, null) },
+                                text = { Text("Back up lists") },
+                                onClick = {
+                                    homeMenuExpanded = false
+                                    createBackup.launch("b-list-backup.json")
+                                },
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                                text = { Text("Restore backup") },
+                                onClick = {
+                                    homeMenuExpanded = false
+                                    openBackup.launch(arrayOf("application/json", "text/*"))
+                                },
+                            )
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
@@ -868,8 +888,7 @@ private fun TaskListDetailScreen(
     var showCompleted by rememberSaveable { mutableStateOf(false) }
     var listMenuExpanded by remember { mutableStateOf(false) }
     var viewOptionsDialog by remember { mutableStateOf(false) }
-    var renamingList by remember { mutableStateOf(false) }
-    var changingListIcon by remember { mutableStateOf(false) }
+    var editingListDetails by remember { mutableStateOf(false) }
     var confirmingListDelete by remember { mutableStateOf(false) }
     var suggestionsOpen by remember { mutableStateOf(false) }
     var editedListName by remember { mutableStateOf("") }
@@ -1115,19 +1134,12 @@ private fun TaskListDetailScreen(
                                 )
                                 if (canManageList) {
                                     DropdownMenuItem(
-                                        text = { Text("Rename list") },
+                                        text = { Text("Change list name or icon") },
                                         onClick = {
                                             editedListName = currentList.name
-                                            listMenuExpanded = false
-                                            renamingList = true
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Change icon") },
-                                        onClick = {
                                             editedListIcon = currentList.iconName ?: "folder"
                                             listMenuExpanded = false
-                                            changingListIcon = true
+                                            editingListDetails = true
                                         },
                                     )
                                     DropdownMenuItem(
@@ -1382,49 +1394,34 @@ private fun TaskListDetailScreen(
         }
     }
 
-    if (renamingList && currentList != null) {
+    if (editingListDetails && currentList != null) {
         AlertDialog(
-            onDismissRequest = { renamingList = false },
+            onDismissRequest = { editingListDetails = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Rename list") },
+            title = { Text("Change list name or icon") },
             text = {
-                OutlinedTextField(
-                    value = editedListName,
-                    onValueChange = { editedListName = it },
-                    label = { Text("List name") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = editedListName,
+                        onValueChange = { editedListName = it },
+                        label = { Text("List name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().imePadding(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    )
+                    ListIconPicker(selected = editedListIcon, onSelect = { editedListIcon = it })
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val name = capitalizeSentences(editedListName.trim())
                     if (name.isNotEmpty()) scope.launch {
-                        model.dao.updateListDetails(currentList.id, name, currentList.iconName)
-                        renamingList = false
+                        model.dao.updateListDetails(currentList.id, name, editedListIcon)
+                        editingListDetails = false
                     }
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { renamingList = false }) { Text("Cancel") } },
-        )
-    }
-    if (changingListIcon && currentList != null) {
-        AlertDialog(
-            onDismissRequest = { changingListIcon = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Change list icon") },
-            text = {
-                ListIconPicker(selected = editedListIcon, onSelect = { editedListIcon = it })
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        model.dao.updateListDetails(currentList.id, currentList.name, editedListIcon)
-                        changingListIcon = false
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { changingListIcon = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { editingListDetails = false }) { Text("Cancel") } },
         )
     }
     if (confirmingListDelete && currentList != null) {
