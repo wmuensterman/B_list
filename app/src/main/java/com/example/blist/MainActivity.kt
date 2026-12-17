@@ -33,6 +33,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -1141,7 +1142,18 @@ private fun TaskListDetailScreen(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(
+            Modifier.fillMaxSize().padding(padding).pointerInput(entryVisible) {
+                detectTapGestures(
+                    onTap = { offset ->
+                        if (entryVisible && !dateDialog && !entryTimeDialog && offset.y < this.size.height - 200.dp.toPx()) {
+                            entryVisible = false
+                            keyboard?.hide()
+                        }
+                    }
+                )
+            }
+        ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -1316,14 +1328,14 @@ private fun TaskListDetailScreen(
             }
             if (entryVisible && !isSelection && smartView != "completed") {
                 AnimatedVisibility(
-                    visible = true,
+                    visible = entryVisible,
                     enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
                         expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
                     exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
                         shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     EntryBar(
-                        modifier = Modifier.align(Alignment.BottomCenter),
                         value = input,
                         onValueChange = { value ->
                             if ('\n' in value) {
