@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.blist"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.3.2"
+        versionCode = 10
+        versionName = "1.3.10"
     }
 
     buildFeatures {
