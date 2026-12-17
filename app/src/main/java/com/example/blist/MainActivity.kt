@@ -1161,7 +1161,7 @@ private fun TaskListDetailScreen(
                     start = 12.dp,
                     end = 12.dp,
                     top = 10.dp,
-                    bottom = if (entryVisible) 180.dp else 96.dp,
+                    bottom = 180.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
