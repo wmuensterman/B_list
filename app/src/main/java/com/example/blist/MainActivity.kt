@@ -645,7 +645,7 @@ private fun AllListsScreen(
                 ) {
                     Icon(listIcon(list.iconName), null, tint = listTint(list.iconName))
                     Spacer(Modifier.width(12.dp))
-                    Text(list.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(list.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (count > 0) {
                         Spacer(Modifier.width(12.dp))
                         CountBadge(count)
@@ -786,7 +786,7 @@ private fun SmartListRow(label: String, icon: androidx.compose.ui.graphics.vecto
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(12.dp))
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceContainer)
         if (count > 0) {
             Spacer(Modifier.width(12.dp))
             CountBadge(count)
@@ -1179,7 +1179,7 @@ private fun TaskListDetailScreen(
                 if (active.isEmpty() && completed.isEmpty()) {
                     item(key = "empty-state") {
                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurfaceContainer)
                         }
                     }
                 } else {
@@ -1190,7 +1190,7 @@ private fun TaskListDetailScreen(
                                     sectionTitle,
                                     modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceContainer,
                                 )
                             }
                         }
@@ -1858,7 +1858,7 @@ private fun EntryBar(
                         enabled = enabled,
                         singleLine = false,
                         maxLines = 5,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurfaceContainerHigh),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
@@ -1868,7 +1868,7 @@ private fun EntryBar(
                         }),
                         modifier = Modifier.focusRequester(focusRequester).padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(),
                         decorationBox = { inner ->
-                            if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceContainerHigh)
                             inner()
                         },
                     )
@@ -1877,7 +1877,7 @@ private fun EntryBar(
                     Icon(
                         Icons.Rounded.CalendarMonth,
                         "Set due today",
-                        tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                        tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceContainerHigh,
                     )
                 }
             }
