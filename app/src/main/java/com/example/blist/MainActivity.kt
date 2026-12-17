@@ -23,6 +23,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.ExpandFrom
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -1132,9 +1133,9 @@ private fun TaskListDetailScreen(
             AnimatedVisibility(
                 visible = !entryVisible && !isSelection && realListId != null && smartView != "completed",
                 enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                    expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = ExpandFrom.Bottom),
                 exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                    shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), shrinkTowards = ExpandFrom.Bottom),
             ) {
                 FloatingActionButton(onClick = { entryVisible = true }) {
                     Icon(Icons.Rounded.Add, "Add task")
@@ -1330,9 +1331,9 @@ private fun TaskListDetailScreen(
                 AnimatedVisibility(
                     visible = entryVisible,
                     enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                        expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = ExpandFrom.Bottom),
                     exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                        shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), shrinkTowards = ExpandFrom.Bottom),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     EntryBar(
