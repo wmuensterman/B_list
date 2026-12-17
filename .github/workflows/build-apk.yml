@@ -6,6 +6,9 @@ on:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,7 +46,7 @@ jobs:
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          gh release create "${{ github.ref }}" app/build/outputs/apk/debug/app-debug.apk \
+          gh release create "${{ github.ref_name }}" app/build/outputs/apk/debug/app-debug.apk \
             --title "Air List ${{ steps.version.outputs.version }}" \
             --notes "Automatic build from CI" || echo "Release already exists"
         env:
