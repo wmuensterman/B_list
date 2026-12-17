@@ -1128,7 +1128,13 @@ private fun TaskListDetailScreen(
             )
         },
         floatingActionButton = {
-            if (!entryVisible && !isSelection && realListId != null && smartView != "completed") {
+            AnimatedVisibility(
+                visible = !entryVisible && !isSelection && realListId != null && smartView != "completed",
+                enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                    expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                    shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+            ) {
                 FloatingActionButton(onClick = { entryVisible = true }) {
                     Icon(Icons.Rounded.Add, "Add task")
                 }
@@ -1309,32 +1315,40 @@ private fun TaskListDetailScreen(
                 )
             }
             if (entryVisible && !isSelection && smartView != "completed") {
-                EntryBar(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    value = input,
-                    onValueChange = { value ->
-                        if ('\n' in value) {
-                            val lines = value.split('\n')
-                            input = lines.last()
-                            insertLines(lines.dropLast(1).joinToString("\n"))
-                        } else input = value
-                    },
-                    dated = preDate || entryDueDate != null,
-                    onDateToggle = {
-                        if (preDate || entryDueDate != null) {
-                            preDate = false
-                            entryDueDate = null
-                        } else dateDialog = true
-                    },
-                    onSubmit = { insertLines(input) },
-                    onClose = {
-                        if (!dateDialog && !entryTimeDialog) {
-                            entryVisible = false
-                            keyboard?.hide()
-                        }
-                    },
-                    enabled = !isSelection && realListId != null,
-                )
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                        expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                        shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                ) {
+                    EntryBar(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        value = input,
+                        onValueChange = { value ->
+                            if ('\n' in value) {
+                                val lines = value.split('\n')
+                                input = lines.last()
+                                insertLines(lines.dropLast(1).joinToString("\n"))
+                            } else input = value
+                        },
+                        dated = preDate || entryDueDate != null,
+                        onDateToggle = {
+                            if (preDate || entryDueDate != null) {
+                                preDate = false
+                                entryDueDate = null
+                            } else dateDialog = true
+                        },
+                        onSubmit = { insertLines(input) },
+                        onClose = {
+                            if (!dateDialog && !entryTimeDialog) {
+                                entryVisible = false
+                                keyboard?.hide()
+                            }
+                        },
+                        enabled = !isSelection && realListId != null,
+                    )
+                }
             }
         }
     }
@@ -1524,12 +1538,21 @@ private fun TaskListDetailScreen(
                     Text("Group By", style = MaterialTheme.typography.titleSmall)
                     ConnectedToggleButtonGroup(
                         selected = taskGrouping,
-                        options = listOf(
-                            Triple("none", "None", null),
-                            Triple("up_next", "Up Next", null),
-                            Triple("starred", "Star", null),
-                            Triple("due_date", "Due", null),
-                        ),
+                        options = if (smartView == "all") {
+                            listOf(
+                                Triple("list", "List", null),
+                                Triple("up_next", "Up Next", null),
+                                Triple("starred", "Star", null),
+                                Triple("due_date", "Due", null),
+                            )
+                        } else {
+                            listOf(
+                                Triple("none", "None", null),
+                                Triple("up_next", "Up Next", null),
+                                Triple("starred", "Star", null),
+                                Triple("due_date", "Due", null),
+                            )
+                        },
                         onSelect = {
                             taskGrouping = it
                             taskViewPreferences.edit().putString(groupingPreferenceKey, it).apply()
