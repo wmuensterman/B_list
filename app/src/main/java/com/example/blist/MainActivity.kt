@@ -852,7 +852,16 @@ private fun TaskListDetailScreen(
     val sortingPreferenceKey = "$viewPreferenceKey-$TASK_SORTING_KEY"
     var taskGrouping by remember(taskViewPreferences, groupingPreferenceKey) {
         val defaultGrouping = if (smartView == "scheduled") "due_date" else "none"
-        mutableStateOf(taskViewPreferences.getString(groupingPreferenceKey, defaultGrouping) ?: defaultGrouping)
+        val savedGrouping = taskViewPreferences.getString(groupingPreferenceKey, defaultGrouping) ?: defaultGrouping
+        val normalizedGrouping = when (smartView) {
+            "up_next" -> if (savedGrouping == "up_next") "list" else savedGrouping
+            "starred" -> if (savedGrouping == "starred") "list" else savedGrouping
+            else -> savedGrouping
+        }
+        if (normalizedGrouping != savedGrouping) {
+            taskViewPreferences.edit().putString(groupingPreferenceKey, normalizedGrouping).apply()
+        }
+        mutableStateOf(normalizedGrouping)
     }
     var taskSorting by remember(taskViewPreferences, sortingPreferenceKey) {
         mutableStateOf(taskViewPreferences.getString(sortingPreferenceKey, "manual") ?: "manual")
@@ -1569,6 +1578,20 @@ private fun TaskListDetailScreen(
                                 Triple("list", "List", null),
                                 Triple("up_next", "Up Next", null),
                                 Triple("starred", "Star", null),
+                                Triple("due_date", "Due", null),
+                            )
+                        } else if (smartView == "up_next") {
+                            listOf(
+                                Triple("none", "None", null),
+                                Triple("list", "List", null),
+                                Triple("starred", "Star", null),
+                                Triple("due_date", "Due", null),
+                            )
+                        } else if (smartView == "starred") {
+                            listOf(
+                                Triple("none", "None", null),
+                                Triple("list", "List", null),
+                                Triple("up_next", "Up Next", null),
                                 Triple("due_date", "Due", null),
                             )
                         } else {

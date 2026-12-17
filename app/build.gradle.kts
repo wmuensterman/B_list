@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.blist"
         minSdk = 26
         targetSdk = 37
-        versionCode = 19
-        versionName = "1.3.19"
+        versionCode = 20
+        versionName = "1.3.20"
     }
 
     signingConfigs {
