@@ -1129,7 +1129,11 @@ private fun TaskListDetailScreen(
             )
         },
         floatingActionButton = {
-            if (!entryVisible && !isSelection && realListId != null && smartView != "completed") {
+            AnimatedVisibility(
+                visible = !entryVisible && !isSelection && realListId != null && smartView != "completed",
+                enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+            ) {
                 FloatingActionButton(onClick = { entryVisible = true }) {
                     Icon(Icons.Rounded.Add, "Add task")
                 }
