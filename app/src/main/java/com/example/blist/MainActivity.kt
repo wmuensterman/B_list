@@ -506,7 +506,7 @@ private fun AllListsScreen(
     val visibleLists = orderedLists.filter { it.name.contains(query, ignoreCase = true) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         snackbarHost = { 
             Box(modifier = Modifier.padding(16.dp)) {
                 SnackbarHost(snackbar)
@@ -537,7 +537,7 @@ private fun AllListsScreen(
                         tooltip = "Restore backup",
                     ) { Icon(Icons.Rounded.MoreVert, "Restore backup") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
         floatingActionButton = {
@@ -969,7 +969,7 @@ private fun TaskListDetailScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         snackbarHost = {
             Box(modifier = Modifier.padding(16.dp)) {
                 SnackbarHost(snackbar) { data ->
@@ -1142,7 +1142,7 @@ private fun TaskListDetailScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
         floatingActionButton = {
@@ -1268,7 +1268,7 @@ private fun TaskListDetailScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { showCompleted = !showCompleted }),
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                color = MaterialTheme.colorScheme.surface,
                             ) {
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text("${if (showCompleted) "Hide" else "Show"} Completed (${completed.size})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -1952,7 +1952,7 @@ private fun TaskRow(
         if (task.isCompleted) onComplete() else animateExit(onComplete)
     }
     val containerColor by animateColorAsState(
-        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+        targetValue = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surface,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "task drag surface",
     )
