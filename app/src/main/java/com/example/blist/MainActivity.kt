@@ -2006,7 +2006,7 @@ private fun TaskRow(
                                     change.consume()
                                 }
                             }
-                            if (released && horizontalGesture && width > 0f && abs(horizontalMovement) >= width * 0.8f) {
+                            if (released && horizontalGesture && width > 0f && abs(horizontalMovement) >= width * 0.75f) {
                                 if (horizontalMovement > 0f) currentOnUpNext.value() else animateExit(onDelete)
                             }
                         } finally {
@@ -2607,16 +2607,22 @@ private val listIconChoices = listOf(
     "book_2" to "Book 2",
     "bookmark" to "Bookmark",
     "call" to "Call",
+    "directions_car" to "Car",
     "chess_knight" to "Chess knight",
     "cloud" to "Cloud",
     "coffee" to "Coffee",
     "computer" to "Computer",
+    "domino_mask" to "Domino mask",
     "electric_bolt" to "Electric bolt",
     "favorite" to "Favorite",
     "fitness_center" to "Fitness center",
+    "flight" to "Flight",
     "folder" to "Folder",
+    "grocery" to "Grocery",
     "house" to "House",
     "ink_pen" to "Ink pen",
+    "lunch_dining" to "Lunch",
+    "mail" to "Mail",
     "music_note" to "Music note",
     "palette" to "Palette",
     "park" to "Park",
@@ -2674,15 +2680,21 @@ private fun listIcon(name: String?): ImageVector = when (name) {
     "book_2" -> ImageVector.vectorResource(R.drawable.book_2)
     "bookmark" -> Icons.Rounded.Bookmark
     "call" -> Icons.Rounded.Call
+    "directions_car" -> ImageVector.vectorResource(R.drawable.directions_car)
     "chess_knight" -> ImageVector.vectorResource(R.drawable.chess_knight)
     "cloud" -> Icons.Rounded.Cloud
     "coffee" -> Icons.Rounded.Coffee
     "computer" -> Icons.Rounded.Computer
+    "domino_mask" -> ImageVector.vectorResource(R.drawable.domino_mask)
     "electric_bolt" -> Icons.Rounded.ElectricBolt
     "favorite" -> Icons.Rounded.Favorite
     "fitness_center" -> Icons.Rounded.FitnessCenter
+    "flight" -> ImageVector.vectorResource(R.drawable.flight)
+    "grocery" -> ImageVector.vectorResource(R.drawable.grocery)
     "house" -> Icons.Rounded.House
     "ink_pen" -> ImageVector.vectorResource(R.drawable.ink_pen)
+    "lunch_dining" -> ImageVector.vectorResource(R.drawable.lunch_dining)
+    "mail" -> ImageVector.vectorResource(R.drawable.mail)
     "music_note" -> Icons.Rounded.MusicNote
     "palette" -> Icons.Rounded.Palette
     "park" -> Icons.Rounded.Park
