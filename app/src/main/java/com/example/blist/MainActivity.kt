@@ -2365,7 +2365,6 @@ private fun TaskDetailSheet(
                     Icon(
                         if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         null,
-                        tint = if (starred) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("Star")
@@ -2377,7 +2376,6 @@ private fun TaskDetailSheet(
                     Icon(
                         Icons.Rounded.PlayArrow,
                         null,
-                        tint = if (upNext) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("Up Next")
@@ -2474,7 +2472,7 @@ private fun TaskDetailSheet(
                 pendingMoveListId = null
             },
             title = { Text("Allow exact alarms") },
-            text = { Text("B List needs exact-alarm access to notify you when this task is due.") },
+            text = { Text("Air List needs exact-alarm access to notify you when this task is due.") },
             confirmButton = {
                 TextButton(onClick = {
                     exactAlarmExplanation = false
@@ -2529,7 +2527,7 @@ private fun TaskDetailSheet(
         AlertDialog(
             onDismissRequest = { notificationSettingsMessage = false },
             title = { Text("Enable notifications") },
-            text = { Text("Allow notifications for B List before saving a due time.") },
+            text = { Text("Allow notifications for Air List before saving a due time.") },
             confirmButton = {
                 TextButton(onClick = {
                     notificationSettingsMessage = false

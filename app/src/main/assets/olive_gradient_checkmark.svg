@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="256" height="256" viewBox="0 0 256 256"
+     role="img" aria-label="Extra-thick olive green gradient checkmark with a rounded inner bend">
+  <defs>
+    <linearGradient id="olive" x1="36" y1="194" x2="218" y2="64"
+                    gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A5B18A"/>
+      <stop offset="1" stop-color="#78885B"/>
+    </linearGradient>
+  </defs>
+  <path d="M 48 132 L 96 178 Q 103 185 110 178 L 208 76"
+        fill="none"
+        stroke="url(#olive)"
+        stroke-width="44"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+</svg>
