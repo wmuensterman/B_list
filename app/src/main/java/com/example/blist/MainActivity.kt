@@ -539,7 +539,7 @@ private fun AllListsScreen(
                             onDismissRequest = { homeMenuExpanded = false },
                         ) {
                             DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Rounded.Upload, null) },
+                                leadingIcon = { Icon(Icons.Rounded.Cloud, null) },
                                 text = { Text("Back up lists") },
                                 onClick = {
                                     homeMenuExpanded = false
@@ -547,7 +547,7 @@ private fun AllListsScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                                leadingIcon = { Icon(Icons.Rounded.Folder, null) },
                                 text = { Text("Restore backup") },
                                 onClick = {
                                     homeMenuExpanded = false
@@ -709,7 +709,7 @@ private fun AllListsScreen(
     if (smartListSettingsOpen) {
         ModalBottomSheet(
             onDismissRequest = { smartListSettingsOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -1499,7 +1499,7 @@ private fun TaskListDetailScreen(
         ) { DatePicker(state = dateState) }
     }
     if (entryTimeDialog) {
-        val timePicker = rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = true)
+        val timePicker = rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = false)
         AlertDialog(
             onDismissRequest = { entryTimeDialog = false },
             title = { Text("Due time") },
@@ -1517,7 +1517,7 @@ private fun TaskListDetailScreen(
         )
     }
     if (bulkTimeDialog) {
-        val timePicker = rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = true)
+        val timePicker = rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = false)
         AlertDialog(
             onDismissRequest = { bulkTimeDialog = false },
             title = { Text("Due time") },
@@ -1550,7 +1550,7 @@ private fun TaskListDetailScreen(
     if (viewOptionsDialog) {
         ModalBottomSheet(
             onDismissRequest = { viewOptionsDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -1983,29 +1983,33 @@ private fun TaskRow(
                         var horizontalMovement = 0f
                         var verticalMovement = 0f
                         var horizontalGesture = false
-                        val threshold = 80.dp.toPx()
-                        val maxOffset = 160.dp.toPx()
+                        var released = false
+                        val width = size.width.toFloat()
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
+                                if (!change.pressed) {
+                                    released = true
+                                    break
+                                }
                                 val delta = change.positionChange()
                                 horizontalMovement += delta.x
                                 verticalMovement += delta.y
                                 if (
-                                    abs(horizontalMovement) > viewConfiguration.touchSlop &&
-                                    abs(horizontalMovement) > abs(verticalMovement)
+                                    horizontalGesture ||
+                                    (abs(horizontalMovement) > viewConfiguration.touchSlop &&
+                                        abs(horizontalMovement) > abs(verticalMovement))
                                 ) {
                                     horizontalGesture = true
-                                    dragOffset = horizontalMovement.coerceIn(-maxOffset, maxOffset)
+                                    dragOffset = horizontalMovement.coerceIn(-width, width)
                                     change.consume()
                                 }
                             }
-                        } finally {
-                            if (horizontalGesture && abs(horizontalMovement) > threshold) {
+                            if (released && horizontalGesture && width > 0f && abs(horizontalMovement) >= width * 0.8f) {
                                 if (horizontalMovement > 0f) currentOnUpNext.value() else animateExit(onDelete)
                             }
+                        } finally {
                             dragOffset = 0f
                         }
                     }
@@ -2180,7 +2184,7 @@ private fun SuggestionsSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
             Text(
@@ -2334,7 +2338,7 @@ private fun TaskDetailSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -2446,7 +2450,7 @@ private fun TaskDetailSheet(
         val timePicker = rememberTimePickerState(
             initialHour = initialTime?.get(Calendar.HOUR_OF_DAY) ?: 9,
             initialMinute = initialTime?.get(Calendar.MINUTE) ?: 0,
-            is24Hour = true,
+            is24Hour = false,
         )
         AlertDialog(
             onDismissRequest = { timeDialog = false },
@@ -2577,14 +2581,14 @@ private fun TaskDetailSheet(
 private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove: (Long) -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Move to list", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
             lists.forEach { list ->
                 Surface(
                     modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onMove(list.id) }),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
