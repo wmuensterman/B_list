@@ -919,7 +919,7 @@ private fun TaskListDetailScreen(
         }
     }
 
-    private fun scheduleHardDelete(ids: List<Long>) {
+    fun scheduleHardDelete(ids: List<Long>) {
         scope.launch {
             delay(5000)
             model.dao.hardDeleteTasks(ids)
@@ -1858,7 +1858,7 @@ private fun EntryBar(
                         enabled = enabled,
                         singleLine = false,
                         maxLines = 5,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurfaceHigh),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
@@ -1868,7 +1868,7 @@ private fun EntryBar(
                         }),
                         modifier = Modifier.focusRequester(focusRequester).padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(),
                         decorationBox = { inner ->
-                            if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceHigh)
+                            if (value.isEmpty()) Text("Add a to-do...", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             inner()
                         },
                     )
@@ -1877,7 +1877,7 @@ private fun EntryBar(
                     Icon(
                         Icons.Rounded.CalendarMonth,
                         "Set due today",
-                        tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceHigh,
+                        tint = if (dated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
