@@ -1280,7 +1280,7 @@ private fun TaskListDetailScreen(
                                         }
                                     }
                                 },
-                                reorderable = smartView == "list" && taskSorting == "manual",
+                                reorderable = (smartView == "list" || smartView == "up_next" || smartView == "starred") && taskSorting == "manual",
                             )
                         }
                     }
