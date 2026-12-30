@@ -1200,7 +1200,7 @@ private fun TaskListDetailScreen(
                 if (active.isEmpty() && completed.isEmpty()) {
                     item(key = "empty-state") {
                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurface)
+                            Text("Nothing here yet. Add a to-do below. ", color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 } else {
