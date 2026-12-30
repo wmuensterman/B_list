@@ -10,15 +10,20 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: play-store-production
+  queue: max
+
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -27,44 +32,53 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
-
-      - name: Get latest commit message
-        id: commit
-        run: |
-          MESSAGE=$(git log -1 --pretty=%B)
-          # Escape special characters for JSON
-          MESSAGE=$(echo "$MESSAGE" | sed 's/"/\\"/g' | head -1)
-          echo "message=$MESSAGE" >> $GITHUB_OUTPUT
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account_email: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - name: Decode and save keystore
-        run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/keystore.jks
-
-      - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon
+      - name: Prepare release metadata
+        id: metadata
         env:
+          PLAY_VERSION_CODE_BASE: ${{ vars.PLAY_VERSION_CODE_BASE }}
+        run: python3 .github/scripts/play_release_metadata.py
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || \
+             [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Configure all four keystore secrets before publishing."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/play-upload-keystore.jks"
+
+      - name: Build signed release APK
+        run: ./gradlew assembleRelease --no-daemon -PplayVersionCode="${{ steps.metadata.outputs.version_code }}"
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/play-upload-keystore.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
       - name: Publish to Play Store
         uses: r0adkll/upload-google-play@v1.1.1
         with:
-          serviceAccountJson: ${{ env.GOOGLE_APPLICATION_CREDENTIALS }}
+          serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
           packageName: com.example.blist
           releaseFiles: app/build/outputs/apk/release/app-release.apk
           track: production
-          whatsNewDirectory: app/src/release/whatsnew
-          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/play-whatsnew
 
-      - name: Clean up keystore
+      - name: Remove temporary keystore
         if: always()
-        run: rm -f app/keystore.jks
+        run: rm -f "$RUNNER_TEMP/play-upload-keystore.jks"

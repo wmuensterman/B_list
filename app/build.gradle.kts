@@ -12,13 +12,13 @@ android {
         applicationId = "com.example.blist"
         minSdk = 26
         targetSdk = 37
-        versionCode = 21
+        versionCode = providers.gradleProperty("playVersionCode").map { it.toInt() }.orElse(21).get()
         versionName = "1.3.20"
     }
 
     signingConfigs {
         create("release") {
-            storeFile = file("${projectDir}/keystore.jks")
+            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "${projectDir}/keystore.jks")
             storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "android"
             keyAlias = System.getenv("KEY_ALIAS") ?: "androiddebugkey"
             keyPassword = System.getenv("KEY_PASSWORD") ?: "android"

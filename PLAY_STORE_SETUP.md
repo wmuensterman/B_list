@@ -1,219 +1,156 @@
-# Play Store Automated Publishing Setup (Workload Identity Federation)
+# Automated Google Play publishing
 
-This guide walks you through setting up automated Play Store publishing on every push to main using **Workload Identity Federation** (WIF) for secure, keyless authentication.
+The workflow builds a signed APK and submits it to the production track after
+each push to `main`. It uses GitHub OIDC and Workload Identity Federation (WIF)
+to impersonate a Google Cloud service account; no service account JSON key is
+needed. Google Play review, managed publishing, and other account settings can
+delay or prevent an update from reaching users.
 
-## Overview: How Workload Identity Federation Works
+## 1. Configure Google Cloud
 
-Instead of storing a long-lived service account key:
-1. **GitHub issues an OIDC token** to your workflow (automatic)
-2. **Google Cloud exchanges it** for temporary credentials (~1 hour)
-3. **Your workflow authenticates** without storing any secrets
-4. **Credentials auto-expire** — much more secure
+Use your existing identity pool, provider, and service account if already
+created. Their actual IDs can differ from the examples below.
 
----
+1. Enable the Google Play Developer API, IAM, IAM Service Account Credentials,
+   Security Token Service, and Cloud Resource Manager APIs in the appropriate
+   Google Cloud project.
+2. In **IAM & Admin > Workload Identity Federation**, create or open your pool
+   and GitHub OIDC provider. The issuer is
+   `https://token.actions.githubusercontent.com`. Map at least:
 
-## Step 1: Create a Google Cloud Workload Identity Pool
-
-This is the trust relationship between GitHub and Google Cloud.
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Select or create your project
-3. Go to **IAM & Admin > Workload Identity Federation**
-4. Click **Create Pool**
-   - **Display name**: `github-pool`
-   - **Pool ID**: `github-pool`
-   - **Disable managed identity**: Leave unchecked
-5. Click **Create**
-6. Click on your pool to open it
-7. **Copy the pool ID** (you'll need this later) — it looks like: `github-pool`
-
-## Step 2: Create a Workload Identity Provider
-
-This configures GitHub as a trusted provider.
-
-1. Inside your pool, click **Create Provider**
-2. Select **OpenID Connect (OIDC)** as the provider type
-3. Click **Continue**
-4. Fill in:
-   - **Display name**: `github-provider`
-   - **Provider ID**: `github-provider`
-   - **Issuer URL**: `https://token.actions.githubusercontent.com`
-5. Click **Continue**
-6. Under **Attribute mappings**, select **Use default mappings** (it auto-fills)
-7. Click **Create**
-8. **Copy the full provider resource name** — it's shown after creation and looks like:
    ```
-   projects/YOUR_PROJECT_ID/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+   google.subject = assertion.sub
+   attribute.repository = assertion.repository
    ```
 
-## Step 3: Create a Service Account (or use existing)
+3. Restrict the provider's attribute condition to this repository and branch:
 
-This account needs Play Store permissions.
-
-1. Go to **IAM & Admin > Service Accounts**
-2. Click **Create Service Account**
-   - **Service account name**: `github-play-publisher`
-   - Click **Create and Continue**
-3. Skip the optional steps and click **Done**
-4. **Copy the service account email** (you'll need this) — looks like:
    ```
-   github-play-publisher@YOUR_PROJECT_ID.iam.gserviceaccount.com
+   assertion.repository == 'wmuensterman/B_list' && assertion.ref == 'refs/heads/main'
    ```
 
-## Step 4: Grant the Service Account Play Store Access
+   GitHub recommends using immutable repository and owner IDs in conditions
+   instead of names where possible. Protect `main` and restrict who can change
+   the workflow; jobs allowed to run on `main` can request an OIDC token.
+4. Copy the provider's **full resource name**, which uses the pool project's
+   **number**, not its project ID:
 
-1. Go to [Google Play Console](https://play.google.com/console)
-2. Select your app
-3. Go to **Settings > Users and permissions**
-4. Click **Invite new user**
-5. Paste the service account email (from Step 3)
-6. Assign the **Release Manager** role (or Admin if Release Manager doesn't exist)
-7. Accept the permissions
-
-## Step 5: Set Up Workload Identity Bindings
-
-This allows GitHub to impersonate the service account.
-
-1. Go back to [Google Cloud Console](https://console.cloud.google.com)
-2. Go to **IAM & Admin > IAM** (the main IAM page)
-3. Click **Grant Access**
-4. Under **New principals**, paste:
    ```
-   principalSet://iam.googleapis.com/projects/YOUR_PROJECT_ID/locations/global/workloadIdentityPools/github-pool/attribute.repository_owner/YOUR_GITHUB_USERNAME
+   projects/POOL_PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID
    ```
-   Replace:
-   - `YOUR_PROJECT_ID` with your Google Cloud project ID
-   - `YOUR_GITHUB_USERNAME` with your GitHub username (the account that owns this repo)
 
-5. Under **Assign roles**, search for and select:
-   - **Workload Identity User**
-6. Click **Continue**
-7. Click **Grant Access**
+## 2. Grant impersonation on the service account
 
-**Note**: This gives all repos under your GitHub account access. For tighter security, you could scope it to just this repo:
-```
-principalSet://iam.googleapis.com/projects/YOUR_PROJECT_ID/locations/global/workloadIdentityPools/github-pool/attribute.repository/YOUR_GITHUB_USERNAME/B_list
-```
-
-## Step 6: Add GitHub Secrets
-
-Go to your repository on GitHub:
-- **Settings > Secrets and variables > Actions > New repository secret**
-
-Add these secrets:
-
-| Secret Name | Value |
-|-------------|-------|
-| `WIF_PROVIDER` | The full provider resource name from Step 2 (the long URL-like string) |
-| `WIF_SERVICE_ACCOUNT` | The service account email from Step 3 |
-| `KEYSTORE_BASE64` | Base64-encoded keystore (see below) |
-| `KEYSTORE_PASSWORD` | Your keystore password |
-| `KEY_ALIAS` | Your key alias (from Android Studio) |
-| `KEY_PASSWORD` | Your key password |
-
-### Encoding the Keystore
+Grant `roles/iam.workloadIdentityUser` **on the service account**, not the
+project, to the repository principal. In Cloud Shell, replace the placeholders:
 
 ```bash
-# In your project directory
-base64 -w 0 app/keystore.jks > keystore.txt
-cat keystore.txt
+gcloud iam service-accounts add-iam-policy-binding SERVICE_ACCOUNT_EMAIL \
+  --project=SERVICE_ACCOUNT_PROJECT_ID \
+  --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/POOL_PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/attribute.repository/wmuensterman/B_list"
 ```
 
-Copy the entire output and paste it as `KEYSTORE_BASE64` in GitHub.
+`POOL_PROJECT_NUMBER` and `POOL_ID` must identify the pool you actually
+created. `SERVICE_ACCOUNT_PROJECT_ID` is the project that owns the service
+account, which can differ from the pool project. Copy the service account email
+for the GitHub secret below.
 
-## Step 7: Handle Version Codes Automatically
+**Correction to earlier instructions:** if you granted this role at the project
+level, review that project's IAM policy and remove the unnecessarily broad
+project-level grant once the service-account-specific binding is in place.
+Also check for any broader owner-wide bindings you previously added.
 
-Play Store requires that each upload has a **higher version code** than the previous one.
+## 3. Grant Google Play access
 
-### Option A: Manual Increment (Simple)
-Before pushing, update `app/build.gradle.kts`:
-```kotlin
-versionCode = 21  // increment by 1
-versionName = "1.3.21"  // optional
-```
+In [Play Console](https://play.google.com/console), open **Users and
+permissions**, invite the service account email, and grant access to this app.
+Grant **View app information (read-only)** and **Release to production,
+exclude devices, and use Play App Signing**. The app must already exist in Play
+Console. IAM impersonation permissions and Play Console permissions are
+separate; both are required.
 
-### Option B: Auto-Increment in Workflow (Advanced)
-Add a step before the build in `.github/workflows/build-apk.yml`:
-```yaml
-- name: Increment version code
-  run: |
-    CURRENT=$(grep "versionCode = " app/build.gradle.kts | grep -oP '\d+')
-    NEW=$((CURRENT + 1))
-    sed -i "s/versionCode = $CURRENT/versionCode = $NEW/" app/build.gradle.kts
-```
+## 4. Configure GitHub Actions
 
-## Step 8: (Optional) Add Release Notes
+In the repository's **Settings > Secrets and variables > Actions**, add these
+repository secrets:
 
-The workflow can read custom release notes from a directory.
+| Secret | Value |
+| --- | --- |
+| `WIF_PROVIDER` | Full provider resource name from step 1 |
+| `WIF_SERVICE_ACCOUNT` | Service account email |
+| `KEYSTORE_BASE64` | Base64-encoded upload keystore |
+| `KEYSTORE_PASSWORD` | Keystore password |
+| `KEY_ALIAS` | Upload key alias |
+| `KEY_PASSWORD` | Upload key password |
+
+Use the **upload key** accepted by Google Play for this app. If Play App
+Signing is enabled, this is normally the upload key, not Google's app signing
+key. On your own trusted computer, encode the keystore and copy the output
+directly into the GitHub secret. For example, on Linux:
 
 ```bash
-mkdir -p app/src/release/whatsnew/en-US
+base64 -w 0 /path/to/your/upload-key.jks
 ```
 
-Create `app/src/release/whatsnew/en-US/default.txt` with your release notes:
-```
-Fixed bug with task deletion
-```
+Do not post the output or passwords in chat. Base64 is not encryption.
+This repository currently tracks `app/keystore.jks`. Check whether it contains
+your real upload key; if it does, treat the key as exposed and follow Google's
+[upload key reset process](https://support.google.com/googleplay/android-developer/answer/9842756)
+before relying on it. Removing a tracked file alone does not remove its history.
 
-If this file doesn't exist, the workflow uses the commit message as the update description.
+Also add the following **repository variable**, not a secret:
 
----
+| Variable | Value |
+| --- | --- |
+| `PLAY_VERSION_CODE_BASE` | A nonnegative integer at least as large as the highest version code ever uploaded for this app, across all tracks |
 
-## Testing the Workflow
+Find that highest code in Play Console before the first run. For example, use
+`21` only if no uploaded version code exceeds 21.
 
-1. Make a small code change (commit message will be the update description)
-2. Update `versionCode` in `app/build.gradle.kts` to be 1 higher than your Play Store version
-3. Push to main: `git push origin main`
-4. Check **GitHub Actions** tab to see the workflow run
-5. The workflow should complete in 3-5 minutes
-6. Check [Google Play Console](https://play.google.com/console) under **Release > Production** to see your new version
+## 5. How versioning and release notes work
 
-## Troubleshooting
+Each run calculates its APK version code as
+`PLAY_VERSION_CODE_BASE + 100 * GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT`.
+Attempts must be between 1 and 99, and the result must not exceed Google Play's
+2,100,000,000 limit. Local Android Studio builds retain the version code in
+`app/build.gradle.kts`; the automated build supplies its own override.
+`versionName` is not automatically changed.
 
-### "Workload Identity error" in GitHub Actions
-- Verify `WIF_PROVIDER` and `WIF_SERVICE_ACCOUNT` secrets are correct
-- Check that IAM binding was created correctly in Step 5
-- Confirm the service account email matches exactly
+Keep the base fixed after setup and do not rename, delete, or recreate the
+workflow without planning a new base: its run counter is workflow-specific.
+If you also upload manually or through another pipeline, ensure their codes
+cannot overlap and adjust the base before they overtake this workflow. A rerun
+of an old run after a newer version is published can be rejected; dispatch a
+new run on `main` instead.
 
-### "Permission denied" when uploading to Play Store
-- Service account must have **Release Manager** role in Play Console (Step 4)
-- Wait a few minutes after adding the role for permissions to propagate
+For a push, release notes contain the commit subject lines introduced by that
+push. A manual run uses the selected commit's subject. Notes are English
+(`en-US`) and truncated to fit Google's 500-character limit. Write commit
+subjects suitable for app users; they are published as written. A force push
+whose previous commit is unavailable will fail rather than invent notes.
 
-### Build fails
-- Run locally: `./gradlew assembleRelease`
-- Check Java version compatibility
+Runs are serialized with a queue of up to 100 pending runs. GitHub does not
+guarantee dispatch order, so an older version can occasionally be rejected if
+a newer one publishes first. Monitor failures; Play review or a full queue can
+also prevent a release. This is not a guarantee of an immediately visible
+store update for every push.
 
-### Version code errors
-- Check current version in Play Console
-- Update `versionCode` to be higher than the last uploaded version
-- Note: Lower or equal version codes are rejected
+## 6. Test
 
-## Workflow Behavior
+1. Confirm the WIF provider, service-account binding, Play permissions, GitHub
+   secrets, and version-code variable above.
+2. Commit these workflow changes and push to `main`. This requests a
+   **production** release, not a test release.
+3. Inspect the run in GitHub **Actions**, then check the release and its review
+   status in Play Console. The first run verifies the actual credentials and
+   upload-key certificate.
 
-- **Trigger**: Every push to `main` branch
-- **What it does**:
-  1. Checks out your code
-  2. Exchanges GitHub OIDC token for Google Cloud credentials
-  3. Builds a signed release APK
-  4. Extracts the commit message as release notes
-  5. Uploads to Play Store production track
-  6. Cleans up sensitive files
-- **Time**: Usually 3-5 minutes
-- **Credentials**: Auto-expire in ~1 hour (no long-lived secrets stored)
+If authentication fails, check the exact provider resource name, attribute
+condition, and service-account IAM policy. If the upload returns 403, check
+the Play API and Play Console permissions. If Play rejects the version code
+or certificate, verify the highest existing code or upload key respectively.
 
-## Security Benefits
-
-✅ **No long-lived keys stored** in GitHub  
-✅ **Temporary credentials** (1-hour expiry)  
-✅ **Revocable at any time** (remove IAM binding)  
-✅ **Auditable** (all OIDC exchanges logged in Google Cloud)  
-✅ **Follows OAuth 2.0 standards**  
-
----
-
-## Need Help?
-
-- [Google Cloud Workload Identity Federation docs](https://cloud.google.com/docs/authentication/workload-identity-federation)
-- [GitHub OIDC Token documentation](https://docs.github.com/en/actions/deployment/security-hardening-your-deployments/about-security-hardening-with-openid-connect)
-- [Google Play Console API docs](https://developers.google.com/play/console)
-
+References: [Google WIF for deployment pipelines](https://cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines),
+[Google Play API setup](https://developers.google.com/android-publisher/getting_started),
+and [GitHub Actions OIDC](https://docs.github.com/en/actions/concepts/security/openid-connect).
