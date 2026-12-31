@@ -54,8 +54,8 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/play-upload-keystore.jks"
 
-      - name: Build signed release APK
-        run: ./gradlew assembleRelease --no-daemon -PplayVersionCode="${{ steps.metadata.outputs.version_code }}"
+      - name: Build signed release app bundle
+        run: ./gradlew bundleRelease --no-daemon -PplayVersionCode="${{ steps.metadata.outputs.version_code }}"
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/play-upload-keystore.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -74,7 +74,7 @@ jobs:
         with:
           serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
           packageName: speedy.list
-          releaseFiles: app/build/outputs/apk/release/app-release.apk
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
           track: production
           status: completed
           whatsNewDirectory: ${{ runner.temp }}/play-whatsnew

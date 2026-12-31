@@ -1,6 +1,6 @@
 # Automated Google Play publishing
 
-The workflow builds a signed APK and submits it to the production track after
+The workflow builds a signed Android App Bundle (AAB) and submits it to the production track after
 each push to `main`. It uses GitHub OIDC and Workload Identity Federation (WIF)
 to impersonate a Google Cloud service account; no service account JSON key is
 needed. Google Play review, managed publishing, and other account settings can
@@ -111,7 +111,7 @@ Find that highest code in Play Console before the first run. For example, use
 
 ## 5. How versioning and release notes work
 
-Each run calculates its APK version code as
+Each run calculates its app bundle version code as
 `PLAY_VERSION_CODE_BASE + 100 * GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT`.
 Attempts must be between 1 and 99, and the result must not exceed Google Play's
 2,100,000,000 limit. Local Android Studio builds retain the version code in
