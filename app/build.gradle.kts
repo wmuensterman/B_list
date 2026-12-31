@@ -9,7 +9,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.example.blist"
+        applicationId = "speedy.list"
         minSdk = 26
         targetSdk = 37
         versionCode = providers.gradleProperty("playVersionCode").map { it.toInt() }.orElse(21).get()

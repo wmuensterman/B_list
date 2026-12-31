@@ -21,6 +21,7 @@ created. Their actual IDs can differ from the examples below.
    ```
    google.subject = assertion.sub
    attribute.repository = assertion.repository
+   attribute.ref = assertion.ref
    ```
 
 3. Restrict the provider's attribute condition to this repository and branch:
