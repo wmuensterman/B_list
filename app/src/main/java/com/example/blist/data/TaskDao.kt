@@ -78,6 +78,33 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTasks(tasks: List<TaskItem>)
 
+    @Query("SELECT * FROM subtasks WHERE taskId = :taskId ORDER BY sortOrder, id")
+    suspend fun getSubtasks(taskId: Long): List<Subtask>
+
+    @Query("SELECT subtasks.* FROM subtasks INNER JOIN task_items ON subtasks.taskId = task_items.id WHERE task_items.deletedAt IS NULL ORDER BY subtasks.taskId, subtasks.sortOrder, subtasks.id")
+    suspend fun getSubtasksForBackup(): List<Subtask>
+
+    @Transaction
+    suspend fun getBackupData(): Triple<List<TaskList>, List<TaskItem>, List<Subtask>> =
+        Triple(getLists(), getAllActiveTasks(), getSubtasksForBackup())
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveSubtask(subtask: Subtask)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubtasks(subtasks: List<Subtask>)
+
+    @Query("DELETE FROM subtasks WHERE id = :id")
+    suspend fun deleteSubtask(id: String)
+
+    @Query("UPDATE subtasks SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSubtaskOrder(id: String, sortOrder: Int)
+
+    @Transaction
+    suspend fun reorderSubtasks(ids: List<String>) {
+        ids.forEachIndexed { index, id -> updateSubtaskOrder(id, index) }
+    }
+
     @Query("UPDATE task_items SET sortOrder = sortOrder + 1 WHERE listId = :listId AND deletedAt IS NULL AND sortOrder >= 0")
     suspend fun shiftActiveTasks(listId: Long)
 
@@ -147,6 +174,13 @@ interface TaskDao {
         ids.forEachIndexed { index, id -> moveTask(id, listId, index) }
     }
 
+    @Transaction
+    suspend fun createListAndMoveTasks(list: TaskList, ids: List<Long>): Long {
+        val listId = insertList(list)
+        moveTasks(ids, listId)
+        return listId
+    }
+
     @Query("UPDATE task_items SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun updateTaskOrder(id: Long, sortOrder: Int)
 
@@ -176,11 +210,12 @@ interface TaskDao {
     suspend fun hardDeleteTasks(ids: List<Long>): Int
 
     @Transaction
-    suspend fun replaceBackup(lists: List<TaskList>, tasks: List<TaskItem>) {
+    suspend fun replaceBackup(lists: List<TaskList>, tasks: List<TaskItem>, subtasks: List<Subtask>) {
         clearTasks()
         clearLists()
         insertLists(lists)
         insertTasks(tasks)
+        insertSubtasks(subtasks)
     }
 
     @Query("DELETE FROM task_items")

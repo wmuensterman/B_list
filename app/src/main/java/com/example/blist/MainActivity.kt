@@ -12,16 +12,21 @@ import android.provider.Settings
 import android.util.Patterns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,6 +43,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,12 +53,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -73,6 +81,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
@@ -143,6 +152,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -162,8 +173,11 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -176,6 +190,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import java.time.LocalDate
@@ -188,6 +203,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.blist.data.TaskItem
 import com.example.blist.data.TaskList
+import com.example.blist.data.Subtask
 import com.example.blist.data.TaskViewModel
 import com.example.blist.data.DueDateTime
 import com.example.blist.reminders.ReminderScheduler
@@ -196,11 +212,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.UUID
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -378,16 +398,13 @@ private fun AllListsScreen(
     }
     var creatingList by remember { mutableStateOf(false) }
     var homeMenuExpanded by remember { mutableStateOf(false) }
-    var listName by remember { mutableStateOf("") }
-    var newListIcon by remember { mutableStateOf("folder") }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             try {
-                val dbLists = model.dao.getLists()
-                val tasks = model.dao.getAllActiveTasks()
-                val json = JSONObject().put("version", 3)
+                val (dbLists, tasks, subtasks) = model.getBackupData()
+                val json = JSONObject().put("version", 4)
                 json.put("lists", JSONArray().apply {
                     dbLists.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("iconName", it.iconName).put("sortOrder", it.sortOrder).put("isInbox", it.isInbox)) }
                 })
@@ -397,6 +414,12 @@ private fun AllListsScreen(
                             .put("isCompleted", it.isCompleted).put("isStarred", it.isStarred).put("dueDate", it.dueDate)
                             .put("sortOrder", it.sortOrder).put("createdAt", it.createdAt)
                             .put("hasDueTime", it.hasDueTime).put("isUpNext", it.isUpNext))
+                    }
+                })
+                json.put("subtasks", JSONArray().apply {
+                    subtasks.forEach {
+                        put(JSONObject().put("id", it.id).put("taskId", it.taskId).put("title", it.title)
+                            .put("isCompleted", it.isCompleted).put("sortOrder", it.sortOrder))
                     }
                 })
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json.toString(2)) }
@@ -438,11 +461,27 @@ private fun AllListsScreen(
                             hasDueTime, obj.optBoolean("isUpNext"))
                     }
                 }
+                val restoredSubtasks = if (root.has("subtasks")) {
+                    root.getJSONArray("subtasks").let { array ->
+                        (0 until array.length()).map { i ->
+                            val obj = array.getJSONObject(i)
+                            Subtask(
+                                id = obj.getString("id"),
+                                taskId = obj.getLong("taskId"),
+                                title = obj.getString("title"),
+                                isCompleted = obj.getBoolean("isCompleted"),
+                                sortOrder = obj.getInt("sortOrder"),
+                            )
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
                 require(restoredLists.any { it.isInbox }) { "Backup must contain Inbox" }
                 model.dao.getAllTasksIncludingCompleted().forEach {
                     ReminderScheduler.cancel(context, it.id)
                 }
-                model.dao.replaceBackup(restoredLists, restoredTasks)
+                model.replaceBackup(restoredLists, restoredTasks, restoredSubtasks)
                 val failedReminders = ReminderScheduler.rescheduleAll(context, model.dao)
                 snackbar.showSnackbar(
                     if (failedReminders == 0) "Backup restored"
@@ -677,35 +716,9 @@ private fun AllListsScreen(
         }
     }
     if (creatingList) {
-        AlertDialog(
-            onDismissRequest = { creatingList = false; listName = ""; newListIcon = "folder" },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Create a list") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        listName,
-                        { listName = it },
-                        label = { Text("List name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().imePadding(),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    )
-                    ListIconPicker(selected = newListIcon, onSelect = { newListIcon = it })
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val name = capitalizeSentences(listName.trim())
-                    if (name.isNotEmpty()) scope.launch {
-                        model.dao.insertList(TaskList(name = name, iconName = newListIcon, sortOrder = lists.size))
-                        creatingList = false
-                        listName = ""
-                        newListIcon = "folder"
-                    }
-                }) { Text("Create") }
-            },
-            dismissButton = { TextButton(onClick = { creatingList = false; listName = ""; newListIcon = "folder" }) { Text("Cancel") } },
+        CreateListDialog(
+            onDismiss = { creatingList = false },
+            onCreate = { name, icon -> model.dao.insertList(TaskList(name = name, iconName = icon, sortOrder = lists.size)) },
         )
     }
     if (smartListSettingsOpen) {
@@ -837,6 +850,7 @@ private fun TaskListDetailScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val hapticFeedback = LocalHapticFeedback.current
     val listState = rememberLazyListState()
+    val suggestionsListState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val detailUpdateMutex = remember { Mutex() }
     var pendingUndo by remember { mutableStateOf<PendingUndo?>(null) }
@@ -1648,12 +1662,11 @@ private fun TaskListDetailScreen(
             }
         }
     }
-    editing?.let { task ->
-        TaskDetailSheet(
+    val detailContent: @Composable (TaskItem) -> Unit = { task ->
+        TaskDetailContent(
             task = task,
             lists = lists,
             model = model,
-            onDismiss = { editing = null },
             onTitleChange = { title ->
                 scope.launch {
                     detailUpdateMutex.withLock { model.dao.setTitle(task.id, title) }
@@ -1698,6 +1711,11 @@ private fun TaskListDetailScreen(
                     detailUpdateMutex.withLock { model.dao.moveTask(task.id, id, 0) }
                 }
             },
+            onCreateListAndMove = { name, icon ->
+                detailUpdateMutex.withLock {
+                    model.dao.createListAndMoveTasks(TaskList(name = name, iconName = icon, sortOrder = lists.size), listOf(task.id))
+                }
+            },
             onDelete = {
                 scope.launch {
                     detailUpdateMutex.withLock {
@@ -1719,53 +1737,109 @@ private fun TaskListDetailScreen(
             },
         )
     }
-    if (suggestionsOpen) {
-        SuggestionsSheet(
-            tasks = suggestionTasks,
-            lists = lists,
-            onDismiss = { suggestionsOpen = false },
-            onEdit = { task ->
-                suggestionsOpen = false
-                editing = task
-            },
-            onAddUpNext = { task ->
-                scope.launch {
-                    model.dao.setUpNext(task.id, true)
-                    ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                }
-            },
-            onComplete = { task ->
-                scope.launch {
-                    model.dao.setCompleted(task.id, !task.isCompleted)
-                    ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                }
-            },
-            onDelete = { task ->
-                scope.launch {
-                    model.dao.setDeletedAt(task.id, System.currentTimeMillis())
-                    ReminderScheduler.cancel(context, task.id)
-                    pendingUndo = PendingUndo(listOf(task.id))
-                    val result = snackbar.showSnackbar(
-                        "Task deleted",
-                        "Undo",
-                        duration = SnackbarDuration.Long,
-                    )
-                    if (result != SnackbarResult.ActionPerformed) {
-                        pendingUndo = null
-                        scheduleHardDelete(listOf(task.id))
+    if (suggestionsOpen || editing != null) {
+        ModalBottomSheet(
+            onDismissRequest = { editing = null; suggestionsOpen = false },
+            modifier = Modifier.imePadding(),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            if (suggestionsOpen) {
+                val backProgress = remember { Animatable(0f) }
+                var backDirection by remember { mutableStateOf(1f) }
+                val backSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+                PredictiveBackHandler(enabled = editing != null) { progress ->
+                    try {
+                        progress.collect {
+                            backDirection = if (it.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                            backProgress.snapTo(it.progress)
+                        }
+                        editing = null
+                        backProgress.snapTo(0f)
+                    } catch (cancelled: CancellationException) {
+                        withContext(NonCancellable) { backProgress.animateTo(0f, backSpec) }
+                        throw cancelled
                     }
+                }
+                BoxWithConstraints {
+                    val width = constraints.maxWidth
+                    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                    AnimatedContent(
+                        targetState = editing,
+                        transitionSpec = {
+                            val direction = if (targetState == null) {
+                                AnimatedContentTransitionScope.SlideDirection.End
+                            } else {
+                                AnimatedContentTransitionScope.SlideDirection.Start
+                            }
+                            (slideIntoContainer(direction, spatialSpec) + fadeIn(effectsSpec)) togetherWith
+                                (slideOutOfContainer(direction, spatialSpec) + fadeOut(effectsSpec))
+                        },
+                        label = "Suggestions and task details",
+                    ) { selectedTask ->
+                        if (selectedTask == null) {
+                            SuggestionsContent(
+                                tasks = suggestionTasks,
+                                lists = lists,
+                                listState = suggestionsListState,
+                                onEdit = { editing = it },
+                                onAddUpNext = { task ->
+                                    scope.launch {
+                                        model.dao.setUpNext(task.id, true)
+                                        ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                    }
+                                },
+                                onComplete = { task ->
+                                    scope.launch {
+                                        model.dao.setCompleted(task.id, !task.isCompleted)
+                                        ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                                    }
+                                },
+                                onDelete = { task ->
+                                    scope.launch {
+                                        model.dao.setDeletedAt(task.id, System.currentTimeMillis())
+                                        ReminderScheduler.cancel(context, task.id)
+                                        pendingUndo = PendingUndo(listOf(task.id))
+                                        val result = snackbar.showSnackbar(
+                                            "Task deleted",
+                                            "Undo",
+                                            duration = SnackbarDuration.Long,
+                                        )
+                                        if (result != SnackbarResult.ActionPerformed) {
+                                            pendingUndo = null
+                                            scheduleHardDelete(listOf(task.id))
+                                        }
+                                    }
+                                },
+                            )
+                        } else {
+                            Box(Modifier.offset { IntOffset((width * backProgress.value * backDirection * 0.1f).toInt(), 0) }) {
+                                detailContent(selectedTask)
+                            }
+                        }
+                    }
+                }
+            } else {
+                editing?.let { detailContent(it) }
+            }
+        }
+    }
+    moveTaskIds?.let { ids ->
+        MoveTasksSheet(
+            lists = lists,
+            onDismiss = { moveTaskIds = null },
+            onCreateListAndMove = { name, icon ->
+                model.dao.createListAndMoveTasks(TaskList(name = name, iconName = icon, sortOrder = lists.size), ids)
+                selectedIds = emptySet()
+            },
+            onMove = { target ->
+                scope.launch {
+                    model.dao.moveTasks(ids, target)
+                    selectedIds = emptySet()
+                    moveTaskIds = null
                 }
             },
         )
-    }
-    moveTaskIds?.let { ids ->
-        MoveTasksSheet(lists, onDismiss = { moveTaskIds = null }) { target ->
-            scope.launch {
-                model.dao.moveTasks(ids, target)
-                selectedIds = emptySet()
-                moveTaskIds = null
-            }
-        }
     }
 }
 
@@ -1950,8 +2024,11 @@ private fun EntryBar(
 }
 
 @Composable
-private fun RoundCheckbox(checked: Boolean, onCheckedChange: () -> Unit) {
-    IconButton(onClick = onCheckedChange, modifier = Modifier.size(48.dp)) {
+private fun RoundCheckbox(checked: Boolean, onCheckedChange: () -> Unit, description: String? = null) {
+    IconButton(
+        onClick = onCheckedChange,
+        modifier = Modifier.size(48.dp).semantics { if (description != null) contentDescription = description },
+    ) {
         Surface(
             modifier = Modifier.size(24.dp),
             shape = CircleShape,
@@ -2240,58 +2317,54 @@ private fun TaskRow(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun SuggestionsSheet(
+private fun SuggestionsContent(
     tasks: List<TaskItem>,
     lists: List<TaskList>,
-    onDismiss: () -> Unit,
+    listState: LazyListState,
     onEdit: (TaskItem) -> Unit,
     onAddUpNext: (TaskItem) -> Unit,
     onComplete: (TaskItem) -> Unit,
     onDelete: (TaskItem) -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+        Text(
+            "Suggestions",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+        )
+        if (tasks.isEmpty()) {
             Text(
-                "Suggestions",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                "No suggestions available.",
+                modifier = Modifier.padding(8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (tasks.isEmpty()) {
-                Text(
-                    "No suggestions available.",
-                    modifier = Modifier.padding(8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp),
-                ) {
-                    items(tasks, key = { it.id }) { task ->
-                        TaskRow(
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                            ),
-                            task = task,
-                            source = lists.firstOrNull { it.id == task.listId }?.name,
-                            selected = false,
-                            selectionMode = false,
-                            onClick = { onEdit(task) },
-                            onLongClick = {},
-                            onStar = {},
-                            onUpNext = { onAddUpNext(task) },
-                            onComplete = { onComplete(task) },
-                            onDelete = { onDelete(task) },
-                            onAddUpNext = { onAddUpNext(task) },
-                            onReorder = {},
-                            reorderable = false,
-                        )
-                    }
+        } else {
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+            ) {
+                items(tasks, key = { it.id }) { task ->
+                    TaskRow(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                            placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                        ),
+                        task = task,
+                        source = lists.firstOrNull { it.id == task.listId }?.name,
+                        selected = false,
+                        selectionMode = false,
+                        onClick = { onEdit(task) },
+                        onLongClick = {},
+                        onStar = {},
+                        onUpNext = { onAddUpNext(task) },
+                        onComplete = { onComplete(task) },
+                        onDelete = { onDelete(task) },
+                        onAddUpNext = { onAddUpNext(task) },
+                        onReorder = {},
+                        reorderable = false,
+                    )
                 }
             }
         }
@@ -2300,11 +2373,10 @@ private fun SuggestionsSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TaskDetailSheet(
+private fun TaskDetailContent(
     task: TaskItem,
     lists: List<TaskList>,
     model: TaskViewModel,
-    onDismiss: () -> Unit,
     onTitleChange: (String) -> Unit,
     onNotesChange: (String?) -> Unit,
     onStarChange: (Boolean) -> Unit,
@@ -2312,6 +2384,7 @@ private fun TaskDetailSheet(
     onCompleteChange: (Boolean) -> Unit,
     onDueChange: (Long?, Boolean) -> Unit,
     onMove: (Long) -> Unit,
+    onCreateListAndMove: suspend (String, String) -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -2384,84 +2457,79 @@ private fun TaskDetailSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.imePadding(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            OutlinedTextField(title, {
-                title = it
-                if (it.isNotBlank()) onTitleChange(capitalizeSentences(it))
-            }, label = { Text("Title") }, isError = title.isBlank(),
-                supportingText = if (title.isBlank()) ({ Text("Title cannot be empty; the previous title is kept.") }) else null,
-                modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            OutlinedTextField(notes, {
-                notes = it
-                onNotesChange(it.takeIf(String::isNotBlank)?.let(::capitalizeSentences))
-            }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { dateDialog = true }) {
-                    Icon(Icons.Rounded.CalendarMonth, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(due?.let { dueDateLabel(it, dueHasTime) } ?: "Add due date")
-                }
-                TextButton(onClick = { listDialog = true }) { Icon(painterResource(R.drawable.move_item), null); Spacer(Modifier.width(6.dp)); Text("Move") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToggleButton(
-                    checked = starred,
-                    onCheckedChange = { starred = it; onStarChange(it) },
-                ) {
-                    Icon(
-                        if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        null,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Star")
-                }
-                ToggleButton(
-                    checked = upNext,
-                    onCheckedChange = { upNext = it; onUpNextChange(it) },
-                ) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        null,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Up Next")
-                }
-            }
-            Row {
-                ToggleButton(
-                    checked = completed,
-                    onCheckedChange = { completed = it; onCompleteChange(it) },
-                ) {
-                    Icon(Icons.Rounded.Check, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Complete")
-                }
-            }
-            if (dueHasTime && due != null) {
-                TextButton(onClick = {
-                    due = DueDateTime.dateOnlyMillis(due!!, hasTime = true)
-                    dueHasTime = false
-                    onDueChange(due, false)
-                }) { Text("Remove time") }
-            }
-            TextButton(
-                onClick = onDelete,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Icon(Icons.Rounded.Delete, null)
+        OutlinedTextField(title, {
+            title = it
+            if (it.isNotBlank()) onTitleChange(capitalizeSentences(it))
+        }, label = { Text("Title") }, isError = title.isBlank(),
+            supportingText = if (title.isBlank()) ({ Text("Title cannot be empty; the previous title is kept.") }) else null,
+            modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+        OutlinedTextField(notes, {
+            notes = it
+            onNotesChange(it.takeIf(String::isNotBlank)?.let(::capitalizeSentences))
+        }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 1, maxLines = 8, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+        SubtasksContent(taskId = task.id, model = model)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { dateDialog = true }) {
+                Icon(Icons.Rounded.CalendarMonth, null)
                 Spacer(Modifier.width(6.dp))
-                Text("Delete")
+                Text(due?.let { dueDateLabel(it, dueHasTime) } ?: "Add due date")
             }
-            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { listDialog = true }) { Icon(painterResource(R.drawable.move_item), null); Spacer(Modifier.width(6.dp)); Text("Move") }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToggleButton(
+                checked = starred,
+                onCheckedChange = { starred = it; onStarChange(it) },
+            ) {
+                Icon(
+                    if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    null,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Star")
+            }
+            ToggleButton(
+                checked = upNext,
+                onCheckedChange = { upNext = it; onUpNextChange(it) },
+            ) {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    null,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Up Next")
+            }
+        }
+        Row {
+            ToggleButton(
+                checked = completed,
+                onCheckedChange = { completed = it; onCompleteChange(it) },
+            ) {
+                Icon(Icons.Rounded.Check, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Complete")
+            }
+        }
+        if (dueHasTime && due != null) {
+            TextButton(onClick = {
+                due = DueDateTime.dateOnlyMillis(due!!, hasTime = true)
+                dueHasTime = false
+                onDueChange(due, false)
+            }) { Text("Remove time") }
+        }
+        TextButton(
+            onClick = onDelete,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) {
+            Icon(Icons.Rounded.Delete, null)
+            Spacer(Modifier.width(6.dp))
+            Text("Delete")
+        }
+        Spacer(Modifier.height(8.dp))
     }
     if (dateDialog) {
         val picker = rememberDatePickerState(
@@ -2590,21 +2658,310 @@ private fun TaskDetailSheet(
         )
     }
     if (listDialog) {
-        MoveTasksSheet(lists, onDismiss = { listDialog = false }) { target ->
-            onMove(target)
-            listDialog = false
+        MoveTasksSheet(
+            lists = lists,
+            onDismiss = { listDialog = false },
+            onCreateListAndMove = onCreateListAndMove,
+            onMove = { target ->
+                onMove(target)
+                listDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun SubtasksContent(taskId: Long, model: TaskViewModel) {
+    val rows = remember(taskId) { mutableStateListOf<Subtask>() }
+    var draftId by remember(taskId) { mutableStateOf("") }
+    var loaded by remember(taskId) { mutableStateOf(false) }
+
+    LaunchedEffect(taskId, model) {
+        val saved = model.loadSubtasks(taskId)
+        val draft = Subtask(
+            id = UUID.randomUUID().toString(),
+            taskId = taskId,
+            title = "",
+            sortOrder = (saved.maxOfOrNull { it.sortOrder } ?: -1) + 1,
+        )
+        rows.clear()
+        rows.addAll(saved)
+        rows.add(draft)
+        draftId = draft.id
+        loaded = true
+    }
+
+    fun removeSubtask(id: String) {
+        val index = rows.indexOfFirst { it.id == id }
+        if (index >= 0 && id != draftId) {
+            rows.removeAt(index)
+            rows.indices.forEach { position -> rows[position] = rows[position].copy(sortOrder = position) }
+            model.deleteSubtask(id)
+            model.reorderSubtasks(rows.filter { it.id != draftId }.map { it.id })
+        }
+    }
+
+    if (loaded) {
+        Column {
+            Text("Subtasks", style = MaterialTheme.typography.titleSmall)
+            rows.forEach { subtask ->
+                key(subtask.id) {
+                    SubtaskRow(
+                        subtask = subtask,
+                        isDraft = subtask.id == draftId,
+                        onTitleChange = { value ->
+                            val index = rows.indexOfFirst { it.id == subtask.id }
+                            if (index >= 0) {
+                                val updated = rows[index].copy(title = value)
+                                rows[index] = updated
+                                if (updated.id == draftId) {
+                                    if (value.isNotBlank()) {
+                                        model.saveSubtask(updated.copy(title = capitalizeSentences(value)))
+                                        val draft = Subtask(
+                                            id = UUID.randomUUID().toString(),
+                                            taskId = taskId,
+                                            title = "",
+                                            sortOrder = updated.sortOrder + 1,
+                                        )
+                                        draftId = draft.id
+                                        rows.add(draft)
+                                    }
+                                } else {
+                                    model.saveSubtask(updated.copy(title = capitalizeSentences(value)))
+                                }
+                            }
+                        },
+                        onComplete = {
+                            val index = rows.indexOfFirst { it.id == subtask.id }
+                            if (index >= 0 && subtask.id != draftId) {
+                                val updated = rows[index].copy(isCompleted = !rows[index].isCompleted)
+                                rows[index] = updated
+                                model.saveSubtask(updated.copy(title = capitalizeSentences(updated.title)))
+                            }
+                        },
+                        onDelete = { removeSubtask(subtask.id) },
+                        onBlur = {
+                            val current = rows.firstOrNull { it.id == subtask.id }
+                            if (current != null && current.id != draftId && current.title.isBlank()) {
+                                removeSubtask(current.id)
+                            }
+                        },
+                        onReorder = { direction ->
+                            val from = rows.indexOfFirst { it.id == subtask.id }
+                            val to = from + direction
+                            if (from >= 0 && to >= 0 && to < rows.lastIndex) {
+                                rows.add(to, rows.removeAt(from))
+                                rows.indices.forEach { position -> rows[position] = rows[position].copy(sortOrder = position) }
+                                model.reorderSubtasks(rows.filter { it.id != draftId }.map { it.id })
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtaskRow(
+    subtask: Subtask,
+    isDraft: Boolean,
+    onTitleChange: (String) -> Unit,
+    onComplete: () -> Unit,
+    onDelete: () -> Unit,
+    onBlur: () -> Unit,
+    onReorder: (Int) -> Unit,
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+    val currentReorder by rememberUpdatedState(onReorder)
+    val currentDelete by rememberUpdatedState(onDelete)
+    var focused by remember(subtask.id) { mutableStateOf(false) }
+    var dragOffset by remember(subtask.id) { mutableStateOf(0f) }
+    val animatedOffset by animateFloatAsState(dragOffset, label = "subtask swipe")
+    Box(Modifier.fillMaxWidth().testTag("subtask-${subtask.id}")) {
+        if (!isDraft) {
+            Surface(
+                modifier = Modifier.matchParentSize(),
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Box(Modifier.padding(end = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                    Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .pointerInput(subtask.id, isDraft) {
+                    if (!isDraft) awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var horizontal = 0f
+                        var vertical = 0f
+                        var swiping = false
+                        var released = false
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    released = true
+                                    break
+                                }
+                                val delta = change.positionChange()
+                                horizontal += delta.x
+                                vertical += delta.y
+                                if (swiping || (horizontal < -viewConfiguration.touchSlop && abs(horizontal) > abs(vertical))) {
+                                    swiping = true
+                                    dragOffset = horizontal.coerceIn(-size.width.toFloat(), 0f)
+                                    change.consume()
+                                }
+                            }
+                            if (released && swiping && size.width > 0 && dragOffset <= -size.width * 0.75f) {
+                                currentDelete()
+                            }
+                        } finally {
+                            dragOffset = 0f
+                        }
+                    }
+                }
+                .graphicsLayer { translationX = animatedOffset }
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                .pointerInput(subtask.id, isDraft) {
+                    if (!isDraft) awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.isConsumed) return@awaitEachGesture
+                        val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                        longPress.consume()
+                        var vertical = 0f
+                        val threshold = 48.dp.toPx()
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            vertical += change.positionChange().y
+                            while (vertical >= threshold) {
+                                currentReorder(1)
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                vertical -= threshold
+                            }
+                            while (vertical <= -threshold) {
+                                currentReorder(-1)
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                vertical += threshold
+                            }
+                            change.consume()
+                        }
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isDraft) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                RoundCheckbox(
+                    checked = subtask.isCompleted,
+                    onCheckedChange = onComplete,
+                    description = if (subtask.isCompleted) "Mark ${subtask.title} incomplete" else "Complete ${subtask.title}",
+                )
+            }
+            BasicTextField(
+                value = subtask.title,
+                onValueChange = onTitleChange,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp).onFocusChanged {
+                    if (focused && !it.isFocused) onBlur()
+                    focused = it.isFocused
+                },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = if (subtask.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (subtask.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                ),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                decorationBox = { inner ->
+                    Box {
+                        if (isDraft && subtask.title.isEmpty()) {
+                            Text("Add a subtask", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        inner()
+                    }
+                },
+            )
+            if (!isDraft) {
+                Icon(
+                    Icons.Rounded.DragHandle,
+                    contentDescription = "Hold to reorder subtask",
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove: (Long) -> Unit) {
+private fun CreateListDialog(
+    onDismiss: () -> Unit,
+    onCreate: suspend (String, String) -> Unit,
+    onCreated: () -> Unit = onDismiss,
+) {
+    val scope = rememberCoroutineScope()
+    var listName by remember { mutableStateOf("") }
+    var listIcon by remember { mutableStateOf("folder") }
+    var creating by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!creating) onDismiss() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = { Text("Create a list") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    listName,
+                    { listName = it },
+                    label = { Text("List name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().imePadding(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                ListIconPicker(selected = listIcon, onSelect = { listIcon = it })
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !creating,
+                onClick = {
+                    val name = capitalizeSentences(listName.trim())
+                    if (name.isNotEmpty()) {
+                        creating = true
+                        scope.launch {
+                            try {
+                                onCreate(name, listIcon)
+                                onCreated()
+                            } finally {
+                                creating = false
+                            }
+                        }
+                    }
+                },
+            ) { Text("Create") }
+        },
+        dismissButton = { TextButton(enabled = !creating, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveTasksSheet(
+    lists: List<TaskList>,
+    onDismiss: () -> Unit,
+    onCreateListAndMove: suspend (String, String) -> Unit,
+    onMove: (Long) -> Unit,
+) {
+    var creatingList by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Move to list", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
             lists.forEach { list ->
                 Surface(
@@ -2620,7 +2977,25 @@ private fun MoveTasksSheet(lists: List<TaskList>, onDismiss: () -> Unit, onMove:
                 }
                 Spacer(Modifier.height(6.dp))
             }
+            Surface(
+                modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { creatingList = true }),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Text("New List", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
+    }
+    if (creatingList) {
+        CreateListDialog(
+            onDismiss = { creatingList = false },
+            onCreate = onCreateListAndMove,
+            onCreated = onDismiss,
+        )
     }
 }
 

@@ -41,3 +41,23 @@ data class TaskItem(
     val hasDueTime: Boolean = false,
     @ColumnInfo(defaultValue = "0") val isUpNext: Boolean = false,
 )
+
+@Entity(
+    tableName = "subtasks",
+    foreignKeys = [
+        ForeignKey(
+            entity = TaskItem::class,
+            parentColumns = ["id"],
+            childColumns = ["taskId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("taskId")],
+)
+data class Subtask(
+    @PrimaryKey val id: String,
+    val taskId: Long,
+    val title: String,
+    val isCompleted: Boolean = false,
+    val sortOrder: Int = 0,
+)

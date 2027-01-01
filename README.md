@@ -1,6 +1,6 @@
 # Air List
 
-Air List is a local-first Android to-do list built with Kotlin, Jetpack Compose, Material 3 Expressive, and Room. Tasks and lists stay on-device; the app has no accounts, sync services, or network permission. JSON backup and restore are user-initiated through Android's document picker.
+Air List is a local-first Android to-do list built with Kotlin, Jetpack Compose, Material 3 Expressive, and Room. Tasks, subtasks, and lists stay on-device; the app has no accounts, sync services, or network permission. JSON backup and restore are user-initiated through Android's document picker and include subtasks. Older backups without subtasks can still be restored.
 
 ## Build
 
