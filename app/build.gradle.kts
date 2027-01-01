@@ -14,6 +14,7 @@ android {
         targetSdk = 37
         versionCode = providers.gradleProperty("playVersionCode").map { it.toInt() }.orElse(21).get()
         versionName = "1.3.20"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {

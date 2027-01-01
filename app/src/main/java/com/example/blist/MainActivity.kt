@@ -371,7 +371,7 @@ private fun AllListsScreen(
     LaunchedEffect(model) {
         val failedReminders = ReminderScheduler.rescheduleAll(context, model.dao)
         if (failedReminders > 0) {
-            snackbar.showSnackbar("Some due notifications could not be scheduled. Check their dates and exact-alarm access.")
+            snackbar.showSnackbar("Some due notifications could not be scheduled. Check exact-alarm access.")
         }
     }
     var creatingList by remember { mutableStateOf(false) }

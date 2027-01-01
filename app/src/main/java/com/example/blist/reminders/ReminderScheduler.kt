@@ -33,8 +33,8 @@ object ReminderScheduler {
         }
 
         if (dueDate <= System.currentTimeMillis()) {
-            cancel(context, task.id)
-            return false
+            cancelAlarm(context, task.id)
+            return true
         }
         if (!canScheduleExactAlarms(context)) return false
 
@@ -52,10 +52,14 @@ object ReminderScheduler {
     }
 
     fun cancel(context: Context, taskId: Long) {
+        cancelAlarm(context, taskId)
+        NotificationManagerCompat.from(context).cancel(taskId.toInt())
+    }
+
+    private fun cancelAlarm(context: Context, taskId: Long) {
         val pendingIntent = reminderPendingIntent(context, taskId, ACTION_FIRE_REMINDER)
         context.getSystemService(AlarmManager::class.java).cancel(pendingIntent)
         pendingIntent.cancel()
-        NotificationManagerCompat.from(context).cancel(taskId.toInt())
     }
 
     suspend fun rescheduleTask(context: Context, dao: TaskDao, taskId: Long): Boolean {
@@ -104,7 +108,7 @@ object ReminderScheduler {
             .setContentIntent(contentIntent)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
+            .setAutoCancel(false)
             .addAction(0, "Mark complete", completeIntent)
             .build()
 
