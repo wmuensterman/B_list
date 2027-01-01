@@ -48,7 +48,7 @@ interface TaskDao {
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isStarred = 1 ORDER BY sortOrder ASC, createdAt DESC")
     fun observeStarredTasks(): Flow<List<TaskItem>>
 
-    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 0 AND isUpNext = 1 ORDER BY sortOrder ASC, createdAt DESC")
+    @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isUpNext = 1 ORDER BY sortOrder ASC, createdAt DESC")
     fun observeUpNextTasks(): Flow<List<TaskItem>>
 
     @Query("SELECT * FROM task_items WHERE deletedAt IS NULL AND isCompleted = 1 ORDER BY sortOrder ASC, createdAt DESC")
@@ -87,10 +87,10 @@ interface TaskDao {
         return insertTask(task.copy(sortOrder = 0))
     }
 
-    @Query("UPDATE task_items SET isCompleted = :completed, isUpNext = CASE WHEN :completed THEN 0 ELSE isUpNext END WHERE id = :id")
+    @Query("UPDATE task_items SET isCompleted = :completed WHERE id = :id")
     suspend fun setCompleted(id: Long, completed: Boolean)
 
-    @Query("UPDATE task_items SET isUpNext = :upNext, isCompleted = CASE WHEN :upNext THEN 0 ELSE isCompleted END WHERE id = :id")
+    @Query("UPDATE task_items SET isUpNext = :upNext WHERE id = :id")
     suspend fun setUpNext(id: Long, upNext: Boolean)
 
     @Query("UPDATE task_items SET isStarred = :starred WHERE id = :id")
@@ -104,6 +104,12 @@ interface TaskDao {
 
     @Query("UPDATE task_items SET dueDate = :dueDate, hasDueTime = :hasDueTime WHERE id IN (:ids)")
     suspend fun setDueDate(ids: List<Long>, dueDate: Long?, hasDueTime: Boolean)
+
+    @Query("UPDATE task_items SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String)
+
+    @Query("UPDATE task_items SET notes = :notes WHERE id = :id")
+    suspend fun setNotes(id: Long, notes: String?)
 
     @Query("SELECT * FROM task_items WHERE hasDueTime = 1 AND dueDate IS NOT NULL AND isCompleted = 0 AND deletedAt IS NULL")
     suspend fun getTasksWithDueTimes(): List<TaskItem>
@@ -139,30 +145,6 @@ interface TaskDao {
     @Transaction
     suspend fun moveTasks(ids: List<Long>, listId: Long) {
         ids.forEachIndexed { index, id -> moveTask(id, listId, index) }
-    }
-
-    @Transaction
-    suspend fun saveAndMoveTask(
-        id: Long,
-        listId: Long,
-        title: String,
-        notes: String?,
-        starred: Boolean,
-        dueDate: Long?,
-        hasDueTime: Boolean,
-    ) {
-        updateTaskDetailsFields(id, title, notes, dueDate, hasDueTime)
-        setStarred(id, starred)
-        moveTask(id, listId, 0)
-    }
-
-    @Query("UPDATE task_items SET title = :title, notes = :notes, dueDate = :dueDate, hasDueTime = :hasDueTime WHERE id = :id")
-    suspend fun updateTaskDetailsFields(id: Long, title: String, notes: String?, dueDate: Long?, hasDueTime: Boolean)
-
-    @Transaction
-    suspend fun saveTaskDetails(id: Long, title: String, notes: String?, starred: Boolean, dueDate: Long?, hasDueTime: Boolean) {
-        updateTaskDetailsFields(id, title, notes, dueDate, hasDueTime)
-        setStarred(id, starred)
     }
 
     @Query("UPDATE task_items SET sortOrder = :sortOrder WHERE id = :id")

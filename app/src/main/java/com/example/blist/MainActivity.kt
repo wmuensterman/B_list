@@ -194,6 +194,8 @@ import com.example.blist.reminders.ReminderScheduler
 import com.example.blist.ui.BListTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -433,7 +435,7 @@ private fun AllListsScreen(
                         TaskItem(obj.getLong("id"), obj.getLong("listId"), capitalizeSentences(obj.getString("title")), obj.optString("notes").takeUnless { it == "null" }?.let(::capitalizeSentences),
                             obj.getBoolean("isCompleted"), obj.optBoolean("isStarred"), restoredDueDate,
                             obj.getInt("sortOrder"), obj.getLong("createdAt"), obj.optLong("deletedAt").takeIf { !obj.isNull("deletedAt") },
-                            hasDueTime, obj.optBoolean("isUpNext") && !obj.getBoolean("isCompleted"))
+                            hasDueTime, obj.optBoolean("isUpNext"))
                     }
                 }
                 require(restoredLists.any { it.isInbox }) { "Backup must contain Inbox" }
@@ -517,7 +519,7 @@ private fun AllListsScreen(
             TopAppBar(
                 title = {
                     if (searchOpen) {
-                        OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search lists") }, modifier = Modifier.fillMaxWidth().imePadding())
+                        OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search lists") }, modifier = Modifier.fillMaxWidth())
                     }
                 },
                 actions = {
@@ -836,6 +838,7 @@ private fun TaskListDetailScreen(
     val hapticFeedback = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
+    val detailUpdateMutex = remember { Mutex() }
     var pendingUndo by remember { mutableStateOf<PendingUndo?>(null) }
     val currentPendingUndo = rememberUpdatedState(pendingUndo)
     val inbox = lists.firstOrNull { it.isInbox }
@@ -900,12 +903,20 @@ private fun TaskListDetailScreen(
     var editingListDetails by remember { mutableStateOf(false) }
     var confirmingListDelete by remember { mutableStateOf(false) }
     var suggestionsOpen by remember { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var editedListName by remember { mutableStateOf("") }
     var editedListIcon by remember { mutableStateOf("folder") }
     val isSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = isSelection) { selectedIds = emptySet() }
-    val completed = if (smartView == "completed") emptyList() else tasks.filter { it.isCompleted }
-    val active = if (smartView == "completed") tasks else tasks.filterNot { it.isCompleted }
+    val visibleTasks = remember(tasks, searchQuery) {
+        tasks.filter {
+            it.title.contains(searchQuery, ignoreCase = true) ||
+                it.notes?.contains(searchQuery, ignoreCase = true) == true
+        }
+    }
+    val completed = if (smartView == "completed") emptyList() else visibleTasks.filter { it.isCompleted }
+    val active = if (smartView == "completed") visibleTasks else visibleTasks.filterNot { it.isCompleted }
     val todayStart = model.todayStart()
     val tomorrowDateOnlyStart = model.tomorrowDateOnlyStart()
     val activeSections = remember(active, taskGrouping, taskSorting, todayStart, tomorrowDateOnlyStart, lists) {
@@ -920,7 +931,7 @@ private fun TaskListDetailScreen(
             .toInstant()
             .toEpochMilli()
         allTasks
-            .filterNot { it.isUpNext }
+            .filterNot { it.isUpNext || it.isCompleted }
             .sortedWith(
                 compareBy<TaskItem> {
                     when {
@@ -1019,6 +1030,13 @@ private fun TaskListDetailScreen(
             TopAppBar(
                 title = {
                     if (isSelection) Text("${selectedIds.size} selected")
+                    else if (searchOpen) OutlinedTextField(
+                        searchQuery,
+                        { searchQuery = it; if (it.isNotBlank()) showCompleted = true },
+                        singleLine = true,
+                        placeholder = { Text("Search tasks") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     else Text(
                         title,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -1070,11 +1088,11 @@ private fun TaskListDetailScreen(
                             ) {
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(painterResource(R.drawable.select_all), null) },
-                                    text = { Text(if (selectedIds.size == tasks.size) "Clear selection" else "Select all") },
+                                    text = { Text(if (selectedIds.size == visibleTasks.size) "Clear selection" else "Select all") },
                                     onClick = {
                                         listMenuExpanded = false
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        selectedIds = if (selectedIds.size == tasks.size) emptySet() else tasks.map { it.id }.toSet()
+                                        selectedIds = if (selectedIds.size == visibleTasks.size) emptySet() else visibleTasks.map { it.id }.toSet()
                                     },
                                 )
                                 DropdownMenuItem(
@@ -1125,6 +1143,10 @@ private fun TaskListDetailScreen(
                             }
                         }
                     } else {
+                        TopBarIconButton(
+                            onClick = { searchOpen = !searchOpen; searchQuery = ""; if (!searchOpen) keyboard?.hide() },
+                            tooltip = "Search tasks",
+                        ) { Icon(Icons.Rounded.Search, "Search tasks") }
                         Box {
                             TopBarIconButton(
                                 onClick = { listMenuExpanded = true },
@@ -1200,7 +1222,7 @@ private fun TaskListDetailScreen(
                 if (active.isEmpty() && completed.isEmpty()) {
                     item(key = "empty-state") {
                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurface)
+                            Text(if (searchQuery.isNotBlank()) "No matching tasks." else "Nothing here yet. Add a to-do below.", color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 } else {
@@ -1280,7 +1302,7 @@ private fun TaskListDetailScreen(
                                         }
                                     }
                                 },
-                                reorderable = (smartView == "list" || smartView == "up_next" || smartView == "starred") && taskSorting == "manual",
+                                reorderable = searchQuery.isBlank() && (smartView == "list" || smartView == "up_next" || smartView == "starred") && taskSorting == "manual",
                             )
                         }
                     }
@@ -1632,34 +1654,56 @@ private fun TaskListDetailScreen(
             lists = lists,
             model = model,
             onDismiss = { editing = null },
-            onSave = { editedTitle, notes, starred, upNext, dueDate, hasDueTime, completed ->
+            onTitleChange = { title ->
                 scope.launch {
-                    model.dao.saveTaskDetails(task.id, editedTitle, notes, starred, dueDate, hasDueTime)
-                    model.dao.setCompleted(task.id, completed)
-                    model.dao.setUpNext(task.id, upNext)
-                    val scheduled = ReminderScheduler.rescheduleTask(context, model.dao, task.id)
-                    if (hasDueTime && !scheduled) {
-                        snackbar.showSnackbar("Due notification was not scheduled. Check its time and exact-alarm access.")
-                    }
-                    editing = null
+                    detailUpdateMutex.withLock { model.dao.setTitle(task.id, title) }
                 }
             },
-            onMove = { id, editedTitle, notes, starred, upNext, dueDate, hasDueTime, completed ->
+            onNotesChange = { notes ->
                 scope.launch {
-                    model.dao.saveAndMoveTask(task.id, id, editedTitle, notes, starred, dueDate, hasDueTime)
-                    model.dao.setCompleted(task.id, completed)
-                    model.dao.setUpNext(task.id, upNext)
-                    val scheduled = ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                    detailUpdateMutex.withLock { model.dao.setNotes(task.id, notes) }
+                }
+            },
+            onStarChange = { starred ->
+                scope.launch {
+                    detailUpdateMutex.withLock { model.dao.setStarred(task.id, starred) }
+                }
+            },
+            onUpNextChange = { upNext ->
+                scope.launch {
+                    detailUpdateMutex.withLock { model.dao.setUpNext(task.id, upNext) }
+                }
+            },
+            onCompleteChange = { completed ->
+                scope.launch {
+                    detailUpdateMutex.withLock {
+                        model.dao.setCompleted(task.id, completed)
+                        ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                    }
+                }
+            },
+            onDueChange = { dueDate, hasDueTime ->
+                scope.launch {
+                    val scheduled = detailUpdateMutex.withLock {
+                        model.dao.setDueDate(listOf(task.id), dueDate, hasDueTime)
+                        ReminderScheduler.rescheduleTask(context, model.dao, task.id)
+                    }
                     if (hasDueTime && !scheduled) {
                         snackbar.showSnackbar("Due notification was not scheduled. Check its time and exact-alarm access.")
                     }
-                    editing = null
+                }
+            },
+            onMove = { id ->
+                scope.launch {
+                    detailUpdateMutex.withLock { model.dao.moveTask(task.id, id, 0) }
                 }
             },
             onDelete = {
                 scope.launch {
-                    model.dao.setDeletedAt(task.id, System.currentTimeMillis())
-                    ReminderScheduler.cancel(context, task.id)
+                    detailUpdateMutex.withLock {
+                        model.dao.setDeletedAt(task.id, System.currentTimeMillis())
+                        ReminderScheduler.cancel(context, task.id)
+                    }
                     editing = null
                     pendingUndo = PendingUndo(listOf(task.id))
                     val result = snackbar.showSnackbar(
@@ -2261,8 +2305,13 @@ private fun TaskDetailSheet(
     lists: List<TaskList>,
     model: TaskViewModel,
     onDismiss: () -> Unit,
-    onSave: (String, String?, Boolean, Boolean, Long?, Boolean, Boolean) -> Unit,
-    onMove: (Long, String, String?, Boolean, Boolean, Long?, Boolean, Boolean) -> Unit,
+    onTitleChange: (String) -> Unit,
+    onNotesChange: (String?) -> Unit,
+    onStarChange: (Boolean) -> Unit,
+    onUpNextChange: (Boolean) -> Unit,
+    onCompleteChange: (Boolean) -> Unit,
+    onDueChange: (Long?, Boolean) -> Unit,
+    onMove: (Long) -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -2270,6 +2319,7 @@ private fun TaskDetailSheet(
     var notes by remember(task.id) { mutableStateOf(capitalizeSentences(task.notes.orEmpty())) }
     var starred by remember(task.id) { mutableStateOf(task.isStarred) }
     var upNext by remember(task.id) { mutableStateOf(task.isUpNext) }
+    var completed by remember(task.id) { mutableStateOf(task.isCompleted) }
     var due by remember(task.id) { mutableStateOf(task.dueDate) }
     var dueHasTime by remember(task.id) { mutableStateOf(task.hasDueTime) }
     var dateDialog by remember { mutableStateOf(false) }
@@ -2279,44 +2329,30 @@ private fun TaskDetailSheet(
     var exactAlarmDeniedMessage by remember { mutableStateOf(false) }
     var notificationSettingsMessage by remember { mutableStateOf(false) }
     var reminderInPastMessage by remember { mutableStateOf(false) }
-    var pendingMoveListId by remember { mutableStateOf<Long?>(null) }
-    var pendingCompleted by remember(task.id) { mutableStateOf(task.isCompleted) }
+    var pendingDate by remember { mutableStateOf<Long?>(null) }
+    var pendingDue by remember { mutableStateOf<Long?>(null) }
 
-    val persistDetails: (Boolean) -> Unit = { completed ->
-        val dueAt = due
-        val dueTimeChanged = dueHasTime && (!task.hasDueTime || due != task.dueDate)
-        if (!completed && dueTimeChanged && dueAt != null && dueAt <= System.currentTimeMillis()) {
-            pendingMoveListId = null
-            reminderInPastMessage = true
-        } else if (title.isBlank()) {
-            onDismiss()
-        } else {
-            val editedTitle = capitalizeSentences(title.trim())
-            val editedNotes = notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences)
-            val moveToListId = pendingMoveListId
-            pendingMoveListId = null
-            val savedHasDueTime = dueHasTime && due != null
-            if (moveToListId == null) {
-                onSave(editedTitle, editedNotes, starred, upNext, due, savedHasDueTime, completed)
-            } else {
-                onMove(moveToListId, editedTitle, editedNotes, starred, upNext, due, savedHasDueTime, completed)
-            }
+    val persistDue = {
+        pendingDue?.let {
+            due = it
+            dueHasTime = true
+            onDueChange(it, true)
+            pendingDue = null
         }
     }
     val exactAlarmSettingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         if (ReminderScheduler.canScheduleExactAlarms(context)) {
-            persistDetails(pendingCompleted)
+            persistDue()
         } else {
             exactAlarmDeniedMessage = true
         }
     }
-    val checkExactAlarmPermission: (Boolean) -> Unit = { completed ->
+    val checkExactAlarmPermission: () -> Unit = {
         if (ReminderScheduler.canScheduleExactAlarms(context)) {
-            persistDetails(completed)
+            persistDue()
         } else {
-            pendingCompleted = completed
             exactAlarmExplanation = true
         }
     }
@@ -2324,28 +2360,18 @@ private fun TaskDetailSheet(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            checkExactAlarmPermission(pendingCompleted)
+            checkExactAlarmPermission()
         } else {
-            pendingMoveListId = null
             notificationSettingsMessage = true
         }
     }
-    val dueTimeNeedsPermission = {
-        dueHasTime && (
-            !task.hasDueTime ||
-                due != task.dueDate ||
-                !ReminderScheduler.canScheduleExactAlarms(context) ||
-                !NotificationManagerCompat.from(context).areNotificationsEnabled() ||
-                (
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    )
-            )
-    }
-    val requestSave: (Boolean) -> Unit = { completed ->
-        pendingCompleted = completed
-        if (completed || !dueTimeNeedsPermission()) {
-            persistDetails(completed)
+    val requestDueChange: (Long) -> Unit = { selectedDue ->
+        pendingDue = selectedDue
+        if (!completed && selectedDue <= System.currentTimeMillis()) {
+            pendingDue = null
+            reminderInPastMessage = true
+        } else if (completed) {
+            persistDue()
         } else if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -2354,7 +2380,7 @@ private fun TaskDetailSheet(
         } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             notificationSettingsMessage = true
         } else {
-            checkExactAlarmPermission(completed)
+            checkExactAlarmPermission()
         }
     }
 
@@ -2367,11 +2393,16 @@ private fun TaskDetailSheet(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { requestSave(task.isCompleted) }) { Text("Save") }
-            }
-            OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            OutlinedTextField(title, {
+                title = it
+                if (it.isNotBlank()) onTitleChange(capitalizeSentences(it))
+            }, label = { Text("Title") }, isError = title.isBlank(),
+                supportingText = if (title.isBlank()) ({ Text("Title cannot be empty; the previous title is kept.") }) else null,
+                modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            OutlinedTextField(notes, {
+                notes = it
+                onNotesChange(it.takeIf(String::isNotBlank)?.let(::capitalizeSentences))
+            }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { dateDialog = true }) {
                     Icon(Icons.Rounded.CalendarMonth, null)
@@ -2383,7 +2414,7 @@ private fun TaskDetailSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToggleButton(
                     checked = starred,
-                    onCheckedChange = { starred = it },
+                    onCheckedChange = { starred = it; onStarChange(it) },
                 ) {
                     Icon(
                         if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -2394,7 +2425,7 @@ private fun TaskDetailSheet(
                 }
                 ToggleButton(
                     checked = upNext,
-                    onCheckedChange = { upNext = it },
+                    onCheckedChange = { upNext = it; onUpNextChange(it) },
                 ) {
                     Icon(
                         Icons.Rounded.PlayArrow,
@@ -2406,8 +2437,8 @@ private fun TaskDetailSheet(
             }
             Row {
                 ToggleButton(
-                    checked = task.isCompleted,
-                    onCheckedChange = { requestSave(it) },
+                    checked = completed,
+                    onCheckedChange = { completed = it; onCompleteChange(it) },
                 ) {
                     Icon(Icons.Rounded.Check, null)
                     Spacer(Modifier.width(6.dp))
@@ -2418,6 +2449,7 @@ private fun TaskDetailSheet(
                 TextButton(onClick = {
                     due = DueDateTime.dateOnlyMillis(due!!, hasTime = true)
                     dueHasTime = false
+                    onDueChange(due, false)
                 }) { Text("Remove time") }
             }
             TextButton(
@@ -2441,24 +2473,19 @@ private fun TaskDetailSheet(
                 TextButton(onClick = {
                     val selectedDate = picker.selectedDateMillis
                     if (selectedDate != null) {
-                        val existingTime = if (dueHasTime && due != null) Calendar.getInstance().apply { timeInMillis = due!! } else null
-                        due = DueDateTime.combine(
-                            selectedDate,
-                            existingTime?.get(Calendar.HOUR_OF_DAY) ?: 9,
-                            existingTime?.get(Calendar.MINUTE) ?: 0,
-                        )
-                        dueHasTime = true
+                        pendingDate = selectedDate
                         timeDialog = true
                     } else {
                         due = null
                         dueHasTime = false
+                        onDueChange(null, false)
                     }
                     dateDialog = false
                 }) { Text("Save") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { due = null; dueHasTime = false; dateDialog = false }) { Text("Clear") }
+                    TextButton(onClick = { due = null; dueHasTime = false; onDueChange(null, false); dateDialog = false }) { Text("Clear") }
                     TextButton(onClick = { dateDialog = false }) { Text("Cancel") }
                 }
             },
@@ -2479,9 +2506,8 @@ private fun TaskDetailSheet(
             text = { TimePicker(state = timePicker) },
             confirmButton = {
                 TextButton(onClick = {
-                    val date = due?.let { DueDateTime.datePickerMillis(it, dueHasTime) } ?: model.todayStart()
-                    due = DueDateTime.combine(date, timePicker.hour, timePicker.minute)
-                    dueHasTime = true
+                    val date = pendingDate ?: model.todayStart()
+                    requestDueChange(DueDateTime.combine(date, timePicker.hour, timePicker.minute))
                     timeDialog = false
                 }) { Text("Set time") }
             },
@@ -2492,7 +2518,7 @@ private fun TaskDetailSheet(
         AlertDialog(
             onDismissRequest = {
                 exactAlarmExplanation = false
-                pendingMoveListId = null
+                pendingDue = null
             },
             title = { Text("Allow exact alarms") },
             text = { Text("Air List needs exact-alarm access to notify you when this task is due.") },
@@ -2508,7 +2534,7 @@ private fun TaskDetailSheet(
             dismissButton = {
                 TextButton(onClick = {
                     exactAlarmExplanation = false
-                    pendingMoveListId = null
+                    pendingDue = null
                 }) { Text("Cancel") }
             },
         )
@@ -2517,7 +2543,7 @@ private fun TaskDetailSheet(
         AlertDialog(
             onDismissRequest = {
                 exactAlarmDeniedMessage = false
-                pendingMoveListId = null
+                pendingDue = null
             },
             title = { Text("Exact alarms not allowed") },
             text = { Text("The due time was not saved because exact-alarm access is required.") },
@@ -2533,7 +2559,7 @@ private fun TaskDetailSheet(
             dismissButton = {
                 TextButton(onClick = {
                     exactAlarmDeniedMessage = false
-                    pendingMoveListId = null
+                    pendingDue = null
                 }) { Text("Cancel") }
             },
         )
@@ -2565,34 +2591,8 @@ private fun TaskDetailSheet(
     }
     if (listDialog) {
         MoveTasksSheet(lists, onDismiss = { listDialog = false }) { target ->
-            if (title.isNotBlank()) {
-                if (task.isCompleted || !dueTimeNeedsPermission()) {
-                    onMove(
-                        target,
-                        capitalizeSentences(title.trim()),
-                        notes.takeIf(String::isNotBlank)?.let(::capitalizeSentences),
-                        starred,
-                        upNext,
-                        due,
-                        dueHasTime && due != null,
-                        task.isCompleted,
-                    )
-                } else {
-                    pendingMoveListId = target
-                    if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-                        pendingMoveListId = null
-                        notificationSettingsMessage = true
-                    } else {
-                        checkExactAlarmPermission(task.isCompleted)
-                    }
-                }
-                listDialog = false
-            }
+            onMove(target)
+            listDialog = false
         }
     }
 }
