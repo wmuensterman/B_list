@@ -61,3 +61,9 @@ data class Subtask(
     val isCompleted: Boolean = false,
     val sortOrder: Int = 0,
 )
+
+data class SubtaskCount(
+    val taskId: Long,
+    val completed: Int,
+    val total: Int,
+)

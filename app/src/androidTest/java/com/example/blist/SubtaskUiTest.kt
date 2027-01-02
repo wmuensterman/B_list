@@ -3,16 +3,19 @@ package com.example.blist
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.blist.data.TaskDatabase
 import com.example.blist.data.TaskItem
@@ -50,7 +53,11 @@ class SubtaskUiTest {
                     compose.onAllNodes(hasText("Add a subtask")).fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onNodeWithText("Add a subtask").performTextInput("First step")
+                compose.onNodeWithText("First step").performImeAction()
+                compose.onNodeWithText("Add a subtask").assertIsFocused()
                 compose.onNodeWithText("Add a subtask").performTextInput("Second step")
+                compose.onNodeWithText("Second step").performImeAction()
+                compose.onNodeWithText("Add a subtask").assertIsFocused()
                 compose.onNodeWithText("Add a subtask").assertIsDisplayed()
                 compose.onNodeWithContentDescription("Complete First step").performClick()
                 compose.waitUntil(10_000) {
@@ -58,7 +65,7 @@ class SubtaskUiTest {
                 }
                 val original = runBlocking { dao.getSubtasks(taskId) }
                 compose.onNodeWithTag("subtask-${original[1].id}").performTouchInput {
-                    down(Offset(width - 20f, height / 2f))
+                    down(Offset(width * 0.6f, height / 2f))
                     advanceEventTime(800)
                     moveBy(Offset(0f, -height * 2f))
                     up()
@@ -75,6 +82,9 @@ class SubtaskUiTest {
                 val remaining = runBlocking { dao.getSubtasks(taskId).single() }
                 assertEquals("First step", remaining.title)
                 assertTrue(remaining.isCompleted)
+                Espresso.closeSoftKeyboard()
+                Espresso.pressBack()
+                compose.onNodeWithText("1 of 1").assertIsDisplayed()
             }
         } finally {
             runBlocking { dao.deleteList(listId) }

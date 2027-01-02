@@ -81,6 +81,9 @@ interface TaskDao {
     @Query("SELECT * FROM subtasks WHERE taskId = :taskId ORDER BY sortOrder, id")
     suspend fun getSubtasks(taskId: Long): List<Subtask>
 
+    @Query("SELECT taskId, SUM(isCompleted) AS completed, COUNT(*) AS total FROM subtasks GROUP BY taskId")
+    fun observeSubtaskCounts(): Flow<List<SubtaskCount>>
+
     @Query("SELECT subtasks.* FROM subtasks INNER JOIN task_items ON subtasks.taskId = task_items.id WHERE task_items.deletedAt IS NULL ORDER BY subtasks.taskId, subtasks.sortOrder, subtasks.id")
     suspend fun getSubtasksForBackup(): List<Subtask>
 

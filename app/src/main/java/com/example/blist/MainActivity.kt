@@ -21,6 +21,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.animateBounds
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -81,7 +83,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
@@ -124,6 +125,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -160,20 +162,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
@@ -204,6 +215,7 @@ import androidx.navigation.navArgument
 import com.example.blist.data.TaskItem
 import com.example.blist.data.TaskList
 import com.example.blist.data.Subtask
+import com.example.blist.data.SubtaskCount
 import com.example.blist.data.TaskViewModel
 import com.example.blist.data.DueDateTime
 import com.example.blist.reminders.ReminderScheduler
@@ -888,6 +900,8 @@ private fun TaskListDetailScreen(
     val taskFlow = remember(realListId, smartView) { model.tasks(realListId, smartView) }
     val tasks by taskFlow.collectAsState(initial = emptyList())
     val allTasks by remember(model.dao) { model.dao.observeAllTasks() }.collectAsState(initial = emptyList())
+    val subtaskCounts by remember(model.dao) { model.dao.observeSubtaskCounts() }.collectAsState(initial = emptyList())
+    val countsByTask = remember(subtaskCounts) { subtaskCounts.associateBy { it.taskId } }
     val title = when (smartView) {
         "starred" -> "Star"
         "up_next" -> "Up Next"
@@ -1259,6 +1273,7 @@ private fun TaskListDetailScreen(
                                     fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                                 ),
                                 task = task,
+                                subtaskCount = countsByTask[task.id],
                                 source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
                                 selected = task.id in selectedIds,
                                 selectionMode = isSelection,
@@ -1341,6 +1356,7 @@ private fun TaskListDetailScreen(
                                     fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                                 ),
                                 task = task,
+                                subtaskCount = countsByTask[task.id],
                                 source = if (smartView != "list") lists.firstOrNull { it.id == task.listId }?.name else null,
                                 selected = task.id in selectedIds,
                                 selectionMode = isSelection,
@@ -1781,6 +1797,7 @@ private fun TaskListDetailScreen(
                             SuggestionsContent(
                                 tasks = suggestionTasks,
                                 lists = lists,
+                                subtaskCounts = countsByTask,
                                 listState = suggestionsListState,
                                 onEdit = { editing = it },
                                 onAddUpNext = { task ->
@@ -2054,6 +2071,7 @@ private fun RoundCheckbox(checked: Boolean, onCheckedChange: () -> Unit, descrip
 private fun TaskRow(
     modifier: Modifier = Modifier,
     task: TaskItem,
+    subtaskCount: SubtaskCount?,
     source: String?,
     selected: Boolean,
     selectionMode: Boolean,
@@ -2254,7 +2272,7 @@ private fun TaskRow(
                                 ),
                                 onTextLayout = { titleLayout = it },
                             )
-                            if (source != null || task.dueDate != null || task.isUpNext || !task.notes.isNullOrBlank()) {
+                            if (source != null || task.dueDate != null || task.isUpNext || !task.notes.isNullOrBlank() || subtaskCount != null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 3.dp)) {
                                     if (task.isUpNext) {
                                         Text(
@@ -2275,6 +2293,13 @@ private fun TaskRow(
                                             dueDateLabel(it, task.hasDueTime),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.tertiary,
+                                        )
+                                    }
+                                    subtaskCount?.let {
+                                        Text(
+                                            "${it.completed} of ${it.total}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     if (!task.notes.isNullOrBlank()) {
@@ -2320,6 +2345,7 @@ private fun TaskRow(
 private fun SuggestionsContent(
     tasks: List<TaskItem>,
     lists: List<TaskList>,
+    subtaskCounts: Map<Long, SubtaskCount>,
     listState: LazyListState,
     onEdit: (TaskItem) -> Unit,
     onAddUpNext: (TaskItem) -> Unit,
@@ -2352,6 +2378,7 @@ private fun SuggestionsContent(
                             fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                         ),
                         task = task,
+                        subtaskCount = subtaskCounts[task.id],
                         source = lists.firstOrNull { it.id == task.listId }?.name,
                         selected = false,
                         selectionMode = false,
@@ -2670,9 +2697,14 @@ private fun TaskDetailContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SubtasksContent(taskId: Long, model: TaskViewModel) {
     val rows = remember(taskId) { mutableStateListOf<Subtask>() }
+    val removing = remember(taskId) { mutableStateListOf<String>() }
+    val draftFocus = remember(taskId) { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
     var draftId by remember(taskId) { mutableStateOf("") }
     var loaded by remember(taskId) { mutableStateOf(false) }
 
@@ -2693,69 +2725,108 @@ private fun SubtasksContent(taskId: Long, model: TaskViewModel) {
 
     fun removeSubtask(id: String) {
         val index = rows.indexOfFirst { it.id == id }
-        if (index >= 0 && id != draftId) {
-            rows.removeAt(index)
-            rows.indices.forEach { position -> rows[position] = rows[position].copy(sortOrder = position) }
+        if (index >= 0 && id != draftId && id !in removing) {
+            removing.add(id)
+            var order = 0
+            rows.indices.forEach { position ->
+                if (rows[position].id !in removing) {
+                    rows[position] = rows[position].copy(sortOrder = order++)
+                }
+            }
             model.deleteSubtask(id)
-            model.reorderSubtasks(rows.filter { it.id != draftId }.map { it.id })
+            model.reorderSubtasks(rows.filter { it.id != draftId && it.id !in removing }.map { it.id })
         }
     }
 
     if (loaded) {
-        Column {
-            Text("Subtasks", style = MaterialTheme.typography.titleSmall)
-            rows.forEach { subtask ->
-                key(subtask.id) {
-                    SubtaskRow(
-                        subtask = subtask,
-                        isDraft = subtask.id == draftId,
-                        onTitleChange = { value ->
-                            val index = rows.indexOfFirst { it.id == subtask.id }
-                            if (index >= 0) {
-                                val updated = rows[index].copy(title = value)
-                                rows[index] = updated
-                                if (updated.id == draftId) {
-                                    if (value.isNotBlank()) {
-                                        model.saveSubtask(updated.copy(title = capitalizeSentences(value)))
-                                        val draft = Subtask(
-                                            id = UUID.randomUUID().toString(),
-                                            taskId = taskId,
-                                            title = "",
-                                            sortOrder = updated.sortOrder + 1,
-                                        )
-                                        draftId = draft.id
-                                        rows.add(draft)
-                                    }
-                                } else {
-                                    model.saveSubtask(updated.copy(title = capitalizeSentences(value)))
-                                }
+        LookaheadScope {
+            Column {
+                Text("Subtasks", style = MaterialTheme.typography.titleSmall)
+                val boundsSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
+                rows.forEach { subtask ->
+                    key(subtask.id) {
+                        val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
+                        visibility.targetState = subtask.id !in removing
+                        LaunchedEffect(visibility.currentState, visibility.isIdle, subtask.id in removing) {
+                            if (subtask.id in removing && visibility.isIdle && !visibility.currentState) {
+                                rows.removeAll { it.id == subtask.id }
+                                removing.remove(subtask.id)
                             }
-                        },
-                        onComplete = {
-                            val index = rows.indexOfFirst { it.id == subtask.id }
-                            if (index >= 0 && subtask.id != draftId) {
-                                val updated = rows[index].copy(isCompleted = !rows[index].isCompleted)
-                                rows[index] = updated
-                                model.saveSubtask(updated.copy(title = capitalizeSentences(updated.title)))
+                        }
+                        AnimatedVisibility(
+                            visibleState = visibility,
+                            modifier = Modifier.animateBounds(
+                                this@LookaheadScope,
+                                boundsTransform = BoundsTransform { _, _ -> boundsSpec },
+                            ),
+                            enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                                expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                            exit = fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                                shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        ) {
+                            Column {
+                                SubtaskRow(
+                                    subtask = subtask,
+                                    isDraft = subtask.id == draftId,
+                                    focusRequester = if (subtask.id == draftId) draftFocus else null,
+                                    onTitleChange = { value ->
+                                        val index = rows.indexOfFirst { it.id == subtask.id }
+                                        if (index >= 0 && subtask.id !in removing) {
+                                            val updated = rows[index].copy(title = value)
+                                            rows[index] = updated
+                                            if (updated.id == draftId) {
+                                                if (value.isNotBlank()) {
+                                                    model.saveSubtask(updated.copy(title = capitalizeSentences(value)))
+                                                    val draft = Subtask(
+                                                        id = UUID.randomUUID().toString(),
+                                                        taskId = taskId,
+                                                        title = "",
+                                                        sortOrder = updated.sortOrder + 1,
+                                                    )
+                                                    draftId = draft.id
+                                                    rows.add(draft)
+                                                }
+                                            } else {
+                                                model.saveSubtask(updated.copy(title = capitalizeSentences(value)))
+                                            }
+                                        }
+                                    },
+                                    onComplete = {
+                                        val index = rows.indexOfFirst { it.id == subtask.id }
+                                        if (index >= 0 && subtask.id != draftId && subtask.id !in removing) {
+                                            val updated = rows[index].copy(isCompleted = !rows[index].isCompleted)
+                                            rows[index] = updated
+                                            model.saveSubtask(updated.copy(title = capitalizeSentences(updated.title)))
+                                        }
+                                    },
+                                    onDelete = { removeSubtask(subtask.id) },
+                                    onSubmit = {
+                                        scope.launch {
+                                            withFrameNanos { }
+                                            draftFocus.requestFocus()
+                                            keyboard?.show()
+                                        }
+                                    },
+                                    onBlur = {
+                                        val current = rows.firstOrNull { it.id == subtask.id }
+                                        if (current != null && current.id != draftId && current.title.isBlank()) {
+                                            removeSubtask(current.id)
+                                        }
+                                    },
+                                    onReorder = { direction ->
+                                        val from = rows.indexOfFirst { it.id == subtask.id }
+                                        val to = from + direction
+                                        if (removing.isEmpty() && from >= 0 && to >= 0 && to < rows.lastIndex) {
+                                            rows.add(to, rows.removeAt(from))
+                                            rows.indices.forEach { position -> rows[position] = rows[position].copy(sortOrder = position) }
+                                            model.reorderSubtasks(rows.filter { it.id != draftId }.map { it.id })
+                                        }
+                                    },
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
-                        },
-                        onDelete = { removeSubtask(subtask.id) },
-                        onBlur = {
-                            val current = rows.firstOrNull { it.id == subtask.id }
-                            if (current != null && current.id != draftId && current.title.isBlank()) {
-                                removeSubtask(current.id)
-                            }
-                        },
-                        onReorder = { direction ->
-                            val from = rows.indexOfFirst { it.id == subtask.id }
-                            val to = from + direction
-                            if (from >= 0 && to >= 0 && to < rows.lastIndex) {
-                                rows.add(to, rows.removeAt(from))
-                                rows.indices.forEach { position -> rows[position] = rows[position].copy(sortOrder = position) }
-                                model.reorderSubtasks(rows.filter { it.id != draftId }.map { it.id })
-                            }
-                        },
-                    )
+                        }
+                    }
                 }
             }
         }
@@ -2766,9 +2837,11 @@ private fun SubtasksContent(taskId: Long, model: TaskViewModel) {
 private fun SubtaskRow(
     subtask: Subtask,
     isDraft: Boolean,
+    focusRequester: FocusRequester?,
     onTitleChange: (String) -> Unit,
     onComplete: () -> Unit,
     onDelete: () -> Unit,
+    onSubmit: () -> Unit,
     onBlur: () -> Unit,
     onReorder: (Int) -> Unit,
 ) {
@@ -2776,6 +2849,7 @@ private fun SubtaskRow(
     val currentReorder by rememberUpdatedState(onReorder)
     val currentDelete by rememberUpdatedState(onDelete)
     var focused by remember(subtask.id) { mutableStateOf(false) }
+    var dragging by remember(subtask.id) { mutableStateOf(false) }
     var dragOffset by remember(subtask.id) { mutableStateOf(0f) }
     val animatedOffset by animateFloatAsState(dragOffset, label = "subtask swipe")
     Box(Modifier.fillMaxWidth().testTag("subtask-${subtask.id}")) {
@@ -2809,7 +2883,7 @@ private fun SubtaskRow(
                                 val delta = change.positionChange()
                                 horizontal += delta.x
                                 vertical += delta.y
-                                if (swiping || (horizontal < -viewConfiguration.touchSlop && abs(horizontal) > abs(vertical))) {
+                                if (!dragging && (swiping || (horizontal < -viewConfiguration.touchSlop && abs(horizontal) > abs(vertical)))) {
                                     swiping = true
                                     dragOffset = horizontal.coerceIn(-size.width.toFloat(), 0f)
                                     change.consume()
@@ -2824,30 +2898,45 @@ private fun SubtaskRow(
                     }
                 }
                 .graphicsLayer { translationX = animatedOffset }
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .pointerInput(subtask.id, isDraft) {
                     if (!isDraft) awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (down.isConsumed) return@awaitEachGesture
-                        val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                        longPress.consume()
-                        var vertical = 0f
-                        val threshold = 48.dp.toPx()
-                        while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            vertical += change.positionChange().y
-                            while (vertical >= threshold) {
-                                currentReorder(1)
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                vertical -= threshold
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val cancelled = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            while (true) {
+                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                                    ?: return@withTimeoutOrNull true
+                                if (!change.pressed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                    return@withTimeoutOrNull true
+                                }
                             }
-                            while (vertical <= -threshold) {
-                                currentReorder(-1)
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                vertical += threshold
+                        }
+                        if (cancelled != null) return@awaitEachGesture
+                        dragging = true
+                        try {
+                            var vertical = 0f
+                            val threshold = 48.dp.toPx()
+                            while (true) {
+                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                vertical += change.positionChange().y
+                                while (vertical >= threshold) {
+                                    currentReorder(1)
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    vertical -= threshold
+                                }
+                                while (vertical <= -threshold) {
+                                    currentReorder(-1)
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    vertical += threshold
+                                }
+                                change.consume()
                             }
-                            change.consume()
+                        } finally {
+                            dragging = false
                         }
                     }
                 },
@@ -2866,8 +2955,17 @@ private fun SubtaskRow(
             }
             BasicTextField(
                 value = subtask.title,
-                onValueChange = onTitleChange,
-                modifier = Modifier.weight(1f).padding(vertical = 12.dp).onFocusChanged {
+                onValueChange = { onTitleChange(it.replace('\n', ' ').replace('\r', ' ')) },
+                modifier = Modifier.weight(1f).then(
+                    if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
+                ).padding(vertical = 12.dp).onPreviewKeyEvent { event ->
+                    if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                        if (event.type == KeyEventType.KeyUp) onSubmit()
+                        true
+                    } else {
+                        false
+                    }
+                }.onFocusChanged {
                     if (focused && !it.isFocused) onBlur()
                     focused = it.isFocused
                 },
@@ -2875,7 +2973,9 @@ private fun SubtaskRow(
                     color = if (subtask.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     textDecoration = if (subtask.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                 ),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSubmit() }),
                 decorationBox = { inner ->
                     Box {
                         if (isDraft && subtask.title.isEmpty()) {
@@ -2885,14 +2985,6 @@ private fun SubtaskRow(
                     }
                 },
             )
-            if (!isDraft) {
-                Icon(
-                    Icons.Rounded.DragHandle,
-                    contentDescription = "Hold to reorder subtask",
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

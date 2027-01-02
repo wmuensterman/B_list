@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,6 +61,20 @@ class SubtaskTest {
 
         dao.replaceBackup(lists, tasks, emptyList())
         assertTrue(dao.getSubtasks(taskId).isEmpty())
+    }
+
+    @Test
+    fun subtaskCountsTrackCompletionDeletionAndParentCascade() = runBlocking {
+        val listId = dao.insertList(TaskList(name = "Tasks"))
+        val taskId = dao.insertTask(TaskItem(listId = listId, title = "Parent"))
+        assertTrue(dao.observeSubtaskCounts().first().isEmpty())
+        dao.saveSubtask(Subtask("first", taskId, "First"))
+        dao.saveSubtask(Subtask("second", taskId, "Second", isCompleted = true))
+        assertEquals(SubtaskCount(taskId, 1, 2), dao.observeSubtaskCounts().first().single())
+        dao.deleteSubtask("second")
+        assertEquals(SubtaskCount(taskId, 0, 1), dao.observeSubtaskCounts().first().single())
+        dao.hardDeleteTask(taskId)
+        assertTrue(dao.observeSubtaskCounts().first().isEmpty())
     }
 
     @Test
