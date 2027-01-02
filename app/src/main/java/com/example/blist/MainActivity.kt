@@ -46,15 +46,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -129,6 +132,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -181,6 +185,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -2398,7 +2403,7 @@ private fun SuggestionsContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TaskDetailContent(
     task: TaskItem,
@@ -2415,6 +2420,14 @@ private fun TaskDetailContent(
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
+    var wasImeVisible by remember(task.id) { mutableStateOf(false) }
+    LaunchedEffect(imeVisible, task.id) {
+        if (wasImeVisible && !imeVisible) focusManager.clearFocus()
+        wasImeVisible = imeVisible
+    }
     var title by remember(task.id) { mutableStateOf(capitalizeSentences(task.title)) }
     var notes by remember(task.id) { mutableStateOf(capitalizeSentences(task.notes.orEmpty())) }
     var starred by remember(task.id) { mutableStateOf(task.isStarred) }
@@ -2493,12 +2506,17 @@ private fun TaskDetailContent(
             if (it.isNotBlank()) onTitleChange(capitalizeSentences(it))
         }, label = { Text("Title") }, isError = title.isBlank(),
             supportingText = if (title.isBlank()) ({ Text("Title cannot be empty; the previous title is kept.") }) else null,
+            colors = OutlinedTextFieldDefaults.colors(cursorColor = MaterialTheme.colorScheme.onSurface, errorCursorColor = MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
         OutlinedTextField(notes, {
             notes = it
             onNotesChange(it.takeIf(String::isNotBlank)?.let(::capitalizeSentences))
-        }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 1, maxLines = 8, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-        SubtasksContent(taskId = task.id, model = model)
+        }, label = { Text("Notes") }, colors = OutlinedTextFieldDefaults.colors(cursorColor = MaterialTheme.colorScheme.onSurface),
+            modifier = Modifier.fillMaxWidth(), minLines = 1, maxLines = 8, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+        SubtasksContent(taskId = task.id, model = model, onReorderStart = {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { dateDialog = true }) {
                 Icon(Icons.Rounded.CalendarMonth, null)
@@ -2699,7 +2717,7 @@ private fun TaskDetailContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SubtasksContent(taskId: Long, model: TaskViewModel) {
+private fun SubtasksContent(taskId: Long, model: TaskViewModel, onReorderStart: () -> Unit) {
     val rows = remember(taskId) { mutableStateListOf<Subtask>() }
     val removing = remember(taskId) { mutableStateListOf<String>() }
     val draftFocus = remember(taskId) { FocusRequester() }
@@ -2742,7 +2760,8 @@ private fun SubtasksContent(taskId: Long, model: TaskViewModel) {
         LookaheadScope {
             Column {
                 Text("Subtasks", style = MaterialTheme.typography.titleSmall)
-                val boundsSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
+                // An overshooting spring can produce negative bounds as a row collapses.
+                val boundsSpec = tween<Rect>(durationMillis = 250)
                 rows.forEach { subtask ->
                     key(subtask.id) {
                         val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -2800,6 +2819,7 @@ private fun SubtasksContent(taskId: Long, model: TaskViewModel) {
                                         }
                                     },
                                     onDelete = { removeSubtask(subtask.id) },
+                                    onReorderStart = onReorderStart,
                                     onSubmit = {
                                         scope.launch {
                                             withFrameNanos { }
@@ -2841,12 +2861,14 @@ private fun SubtaskRow(
     onTitleChange: (String) -> Unit,
     onComplete: () -> Unit,
     onDelete: () -> Unit,
+    onReorderStart: () -> Unit,
     onSubmit: () -> Unit,
     onBlur: () -> Unit,
     onReorder: (Int) -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val currentReorder by rememberUpdatedState(onReorder)
+    val currentReorderStart by rememberUpdatedState(onReorderStart)
     val currentDelete by rememberUpdatedState(onDelete)
     var focused by remember(subtask.id) { mutableStateOf(false) }
     var dragging by remember(subtask.id) { mutableStateOf(false) }
@@ -2913,6 +2935,7 @@ private fun SubtaskRow(
                         }
                         if (cancelled != null) return@awaitEachGesture
                         dragging = true
+                        currentReorderStart()
                         try {
                             var vertical = 0f
                             val threshold = 48.dp.toPx()
@@ -2974,6 +2997,7 @@ private fun SubtaskRow(
                     textDecoration = if (subtask.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                 ),
                 singleLine = true,
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onSubmit() }),
                 decorationBox = { inner ->
